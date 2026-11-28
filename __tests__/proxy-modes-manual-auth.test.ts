@@ -117,14 +117,21 @@ describe("manual OAuth proxy actions", () => {
     );
   });
 
-  it.each(["interactive", "headless"])("preserves background authentication when connection cleanup fails (%s)", async (mode) => {
+  it.each(["ui", "headless", "warning-throws", "notify-throws", "stderr-throws"])("preserves background authentication when connection cleanup fails (%s)", async (mode) => {
     mocks.authenticate.mockResolvedValueOnce("authenticated");
     const { executeAuthStart } = await import("../proxy-modes.ts");
-    const notify = vi.fn();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notify = vi.fn((_message: string, level: string) => {
+      if (mode === "notify-throws" || (mode === "warning-throws" && level === "warning")) throw new Error("UI unavailable");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {
+      if (mode === "stderr-throws") throw new Error("stderr unavailable");
+    });
     onTestFinished(() => warn.mockRestore());
-    const state = createState(mode === "interactive" ? { ui: { notify } } : {});
-    state.manager.close.mockRejectedValueOnce(new Error("transport close failed"));
+    const hasUI = mode !== "headless" && mode !== "stderr-throws";
+    const state = createState(hasUI ? { ui: { notify } } : {});
+    state.manager.close.mockRejectedValueOnce(new AggregateError([
+      new Error("transport close failed", { cause: new Error("Authorization: Bearer test-only-canary") }),
+    ], "MCP connection cleanup failed"));
 
     await executeAuthStart(state, "demo");
 
@@ -139,9 +146,12 @@ describe("manual OAuth proxy actions", () => {
     expect(mocks.clearFailure).toHaveBeenCalledWith(state, "demo", "auth-background-complete");
     expect(mocks.updateStatusBar).toHaveBeenCalledWith(state);
     expect(mocks.getAuthStatus).not.toHaveBeenCalled();
-    const warning = expect.stringMatching(/connection cleanup failed.*"demo".*transport close failed/);
-    if (mode === "interactive") expect(notify).toHaveBeenCalledWith(warning, "warning");
-    else expect(warn).toHaveBeenCalledWith(warning);
+    const warning = expect.stringMatching(/connection cleanup failed.*"demo"/);
+    if (hasUI) {
+      expect(notify).toHaveBeenCalledWith(warning, "warning");
+      expect(warn).not.toHaveBeenCalled();
+    } else expect(warn).toHaveBeenCalledWith(warning);
+    expect(JSON.stringify([notify.mock.calls, warn.mock.calls, state.sendMessage.mock.calls])).not.toContain("test-only-canary");
 
     await executeAuthStart(state, "demo");
     expect(mocks.authenticate).toHaveBeenCalledTimes(2);

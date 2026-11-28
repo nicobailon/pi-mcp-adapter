@@ -14,7 +14,7 @@ import { reconstructPromptMetadata } from "./metadata-cache.ts";
 import { resolveMcpResultContent, transformMcpResourceContents } from "./tool-registrar.ts";
 import { guardMcpOutput, guardMcpText, guardedMcpDetails, resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
 import { maybeStartUiSession, summarizeUiSessionResult, type UiSessionRuntime } from "./ui-session.ts";
-import { formatAuthRequiredMessage, formatMcpStatus, formatTerminalError, normalizeToolArguments, resolveServerUrl, supportsOAuth, truncateAtWord, withToolCallIdMeta } from "./utils.ts";
+import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, resolveServerUrl, sanitizeTerminalText, supportsOAuth, truncateAtWord, withToolCallIdMeta } from "./utils.ts";
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
@@ -256,8 +256,17 @@ function disabledResult(state: McpExtensionState, mode: string, serverName: stri
   };
 }
 
+function notifyBackgroundAuth(state: McpExtensionState, message: string, level: "info" | "warning" | "error"): void {
+  try {
+    if (state.ui) state.ui.notify(message, level);
+    else if (level === "warning") console.warn(message);
+  } catch {
+    // Operator notifications are best effort; the watcher still owns the auth result.
+  }
+}
+
 function emitAuthStatus(state: McpExtensionState, serverName: string, status: "authenticated" | "failed", message: string): void {
-  state.ui?.notify(message, status === "authenticated" ? "info" : "error");
+  notifyBackgroundAuth(state, message, status === "authenticated" ? "info" : "error");
   state.sendMessage?.(
     {
       customType: "mcp-oauth-status",
@@ -298,9 +307,7 @@ function ensureBackgroundAuthWatcher(
       await state.manager.close(serverName);
     } catch (error) {
       if (isAbortError(error, state.owner.signal)) return;
-      const warning = `MCP OAuth: connection cleanup failed after authenticating "${serverName}": ${formatTerminalError(error)}`;
-      if (state.ui) state.ui.notify(warning, "warning");
-      else console.warn(warning);
+      notifyBackgroundAuth(state, `MCP OAuth: connection cleanup failed after authenticating "${sanitizeTerminalText(serverName)}".`, "warning");
     }
     throwIfAborted(state.owner.signal);
     clearFailure(state, serverName, "auth-background-complete");
