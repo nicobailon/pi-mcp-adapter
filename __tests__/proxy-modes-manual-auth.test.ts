@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
@@ -117,13 +117,51 @@ describe("manual OAuth proxy actions", () => {
     );
   });
 
-  it.each(["before-close", "during-close"])("does not publish background completion after owner cancellation %s", async (boundary) => {
+  it.each(["interactive", "headless"])("preserves background authentication when connection cleanup fails (%s)", async (mode) => {
+    mocks.authenticate.mockResolvedValueOnce("authenticated");
+    const { executeAuthStart } = await import("../proxy-modes.ts");
+    const notify = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const state = createState(mode === "interactive" ? { ui: { notify } } : {});
+    state.manager.close.mockRejectedValueOnce(new Error("transport close failed"));
+
+    await executeAuthStart(state, "demo");
+
+    await vi.waitFor(() => expect(state.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: "mcp-oauth-status",
+        details: { server: "demo", status: "authenticated", nextAction: { connect: "demo" } },
+      }),
+      { triggerTurn: true },
+    ));
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.clearFailure).toHaveBeenCalledWith(state, "demo", "auth-background-complete");
+    expect(mocks.updateStatusBar).toHaveBeenCalledWith(state);
+    expect(mocks.getAuthStatus).not.toHaveBeenCalled();
+    const warning = expect.stringMatching(/connection cleanup failed.*"demo".*transport close failed/);
+    if (mode === "interactive") expect(notify).toHaveBeenCalledWith(warning, "warning");
+    else expect(warn).toHaveBeenCalledWith(warning);
+
+    await executeAuthStart(state, "demo");
+    expect(mocks.authenticate).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["before-close", "during-close", "during-close-rejection", "close-abort-error"])("does not publish background completion after cancellation (%s)", async (boundary) => {
     const controller = new AbortController();
     let finishAuth!: (status: string) => void;
     mocks.authenticate.mockImplementationOnce(() => new Promise<string>((resolve) => { finishAuth = resolve; }));
     const { executeAuthStart } = await import("../proxy-modes.ts");
-    const state = createState({ owner: { signal: controller.signal } });
-    if (boundary === "during-close") state.manager.close.mockImplementation(async () => { controller.abort(); });
+    const notify = vi.fn();
+    const state = createState({ owner: { signal: controller.signal }, ui: { notify } });
+    if (boundary === "during-close" || boundary === "during-close-rejection") {
+      state.manager.close.mockImplementation(async () => {
+        controller.abort();
+        if (boundary === "during-close-rejection") throw new Error("transport close failed");
+      });
+    } else if (boundary === "close-abort-error") {
+      state.manager.close.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
+    }
 
     await executeAuthStart(state, "demo");
     if (boundary === "before-close") controller.abort();
@@ -133,7 +171,24 @@ describe("manual OAuth proxy actions", () => {
     if (boundary === "before-close") expect(state.manager.close).not.toHaveBeenCalled();
     expect(mocks.clearFailure).not.toHaveBeenCalled();
     expect(mocks.updateStatusBar).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
     expect(state.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(["rejected", "not_authenticated"])("still reports genuine background authentication failure (%s)", async (outcome) => {
+    if (outcome === "rejected") mocks.authenticate.mockRejectedValueOnce(new Error("authentication failed"));
+    else mocks.authenticate.mockResolvedValueOnce(outcome);
+    const { executeAuthStart } = await import("../proxy-modes.ts");
+    const state = createState();
+
+    await executeAuthStart(state, "demo");
+
+    await vi.waitFor(() => expect(state.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ customType: "mcp-oauth-status", details: { server: "demo", status: "failed" } }),
+      { triggerTurn: true },
+    ));
+    expect(state.manager.close).not.toHaveBeenCalled();
+    expect(mocks.clearFailure).not.toHaveBeenCalled();
   });
 
   it("does not publish failure when the owner stops during the credential recheck", async () => {

@@ -14,7 +14,7 @@ import { reconstructPromptMetadata } from "./metadata-cache.ts";
 import { resolveMcpResultContent, transformMcpResourceContents } from "./tool-registrar.ts";
 import { guardMcpOutput, guardMcpText, guardedMcpDetails, resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
 import { maybeStartUiSession, summarizeUiSessionResult, type UiSessionRuntime } from "./ui-session.ts";
-import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, resolveServerUrl, supportsOAuth, truncateAtWord, withToolCallIdMeta } from "./utils.ts";
+import { formatAuthRequiredMessage, formatMcpStatus, formatTerminalError, normalizeToolArguments, resolveServerUrl, supportsOAuth, truncateAtWord, withToolCallIdMeta } from "./utils.ts";
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
@@ -294,7 +294,14 @@ function ensureBackgroundAuthWatcher(
   const watcher = authenticate(serverName, serverUrl, definition, authOptions).then(async (status) => {
     throwIfAborted(state.owner.signal);
     if (status !== "authenticated") throw new Error(`OAuth authentication ended with status: ${status}`);
-    await state.manager.close(serverName);
+    try {
+      await state.manager.close(serverName);
+    } catch (error) {
+      if (isAbortError(error, state.owner.signal)) return;
+      const warning = `MCP OAuth: connection cleanup failed after authenticating "${serverName}": ${formatTerminalError(error)}`;
+      if (state.ui) state.ui.notify(warning, "warning");
+      else console.warn(warning);
+    }
     throwIfAborted(state.owner.signal);
     clearFailure(state, serverName, "auth-background-complete");
     updateStatusBar(state);
