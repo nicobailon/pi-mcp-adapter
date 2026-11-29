@@ -668,7 +668,8 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
       };
     }
 
-    if (getRedirectDetails(authorizationUrl).remote) {
+    const { remote } = getRedirectDetails(authorizationUrl);
+    if (remote) {
       try {
         await state.openBrowser(authorizationUrl);
       } catch (error) {
@@ -680,7 +681,7 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
 
     return {
       content: [{ type: "text" as const, text: formatManualAuthInstructions(serverName, authorizationUrl) }],
-      details: { mode: "auth-start", server: serverName, authorizationUrl },
+      details: { mode: "auth-start", server: serverName, authorizationUrl, ...(remote ? { handoff: "manual" } : {}) },
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

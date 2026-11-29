@@ -70,7 +70,9 @@ describe("manual OAuth proxy actions", () => {
     });
   });
 
-  it("returns copyable instructions and authorization URL", async () => {
+  it.each(["LOCALHOST", "127.0.0.1", "[::1]"])("watches the callback and returns copyable instructions for %s", async (host) => {
+    const authorizationUrl = `https://auth.example.com/authorize?redirect_uri=${encodeURIComponent(`http://${host}:19876/callback`)}`;
+    mocks.startAuth.mockResolvedValueOnce({ authorizationUrl });
     const { executeAuthStart } = await import("../proxy-modes.ts");
     const state = createState();
 
@@ -88,14 +90,16 @@ describe("manual OAuth proxy actions", () => {
       state.config.mcpServers.demo,
       { authStorageOptions: state.authStorageOptions, runtime: state.oauthRuntime, openAuthorizationUrl: state.openBrowser },
     );
+    expect(state.openBrowser).not.toHaveBeenCalled();
     expect(result.content[0].text).toContain("attempting to open this authorization URL");
     expect(result.content[0].text).toContain("watching for its callback");
-    expect(result.content[0].text).toContain("https://auth.example.com/authorize");
+    expect(result.content[0].text).toContain(authorizationUrl);
     expect(result.content[0].text).toContain("auth-complete");
     expect(result.content[0].text).toContain('args: { redirectUrl: "PASTE_REDIRECT_URL_HERE" }');
     expect(result.content[0].text).toContain('args: { code: "PASTE_CODE_HERE" }');
     expect(result.content[0].text).toContain("JSON-string args remain supported");
-    expect(result.details).toMatchObject({ mode: "auth-start", server: "demo" });
+    expect(result.details).toMatchObject({ mode: "auth-start", server: "demo", authorizationUrl });
+    expect(result.details).not.toHaveProperty("handoff");
   });
 
   it("reports background callback completion and resets connection state", async () => {
@@ -162,22 +166,36 @@ describe("manual OAuth proxy actions", () => {
     expect(mocks.authenticate).toHaveBeenCalledTimes(1);
   });
 
-  it("explains manual completion for pre-registered HTTPS callbacks", async () => {
-    mocks.startAuth.mockResolvedValueOnce({
-      authorizationUrl: "https://auth.example.com/authorize?redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback",
-    });
+  it("returns a manual handoff for pre-registered HTTPS callbacks", async () => {
+    const authorizationUrl = "https://auth.example.com/authorize?redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback";
+    mocks.startAuth.mockResolvedValueOnce({ authorizationUrl });
     const { executeAuthStart } = await import("../proxy-modes.ts");
 
     const state = createState();
     const result = await executeAuthStart(state, "demo");
 
     expect(mocks.authenticate).not.toHaveBeenCalled();
-    expect(state.openBrowser).toHaveBeenCalledWith(expect.stringContaining("https://auth.example.com/authorize"));
+    expect(state.openBrowser).toHaveBeenCalledWith(authorizationUrl);
+    expect(result.details).toStrictEqual({ mode: "auth-start", server: "demo", authorizationUrl, handoff: "manual" });
+    expect(result.content[0].text).toContain(authorizationUrl);
     expect(result.content[0].text).toContain("pre-registered HTTPS callback");
     expect(result.content[0].text).toContain("even if the destination page reports an error");
     expect(result.content[0].text).toContain("Remote HTTPS callbacks must include the full callback URL");
     expect(result.content[0].text).not.toContain('args: { code: "PASTE_CODE_HERE" }');
     expect(result.content[0].text).not.toContain("redirected localhost URL");
+  });
+
+  it("omits the handoff when OAuth completes without browser authorization", async () => {
+    mocks.startAuth.mockResolvedValueOnce({ authorizationUrl: "" });
+    const { executeAuthStart } = await import("../proxy-modes.ts");
+    const state = createState();
+
+    const result = await executeAuthStart(state, "demo");
+
+    expect(result.details).toMatchObject({ mode: "auth-start", server: "demo", authenticated: true });
+    expect(result.details).not.toHaveProperty("handoff");
+    expect(mocks.authenticate).not.toHaveBeenCalled();
+    expect(state.openBrowser).not.toHaveBeenCalled();
   });
 
   it("rejects auth-start for non-OAuth servers", async () => {
@@ -188,6 +206,7 @@ describe("manual OAuth proxy actions", () => {
     expect(mocks.startAuth).not.toHaveBeenCalled();
     expect(result.content[0].text).toContain("not configured for OAuth");
     expect(result.details).toMatchObject({ error: "oauth_not_supported" });
+    expect(result.details).not.toHaveProperty("handoff");
   });
 
   it("completes auth from a copied redirect URL and resets connection state", async () => {
