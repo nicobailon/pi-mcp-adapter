@@ -2,6 +2,7 @@ import { spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import crossSpawn from "cross-spawn";
 import stripJsonComments from "strip-json-comments";
 import type { McpConfig, McpToolAnnotations, ServerEntry } from "./types.ts";
 
@@ -82,8 +83,12 @@ const LAUNCH_EXIT_WINDOW_MS = 1000;
 
 function launch(target: string, browser: string | undefined, failure: string): Promise<void> {
   const [command, args] = openCommand(target, browser);
+  // Node cannot execute batch files directly on Windows; preserve their arguments through cmd.exe.
+  const launchCommand = platform() === "win32" && browser && /\.(?:bat|cmd)$/i.test(browser)
+    ? crossSpawn
+    : spawn;
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "ignore", detached: true });
+    const child = launchCommand(command, args, { stdio: "ignore", detached: true });
     child.unref();
     const exitWindow = setTimeout(resolve, LAUNCH_EXIT_WINDOW_MS);
     exitWindow.unref();

@@ -77,6 +77,8 @@ jobs:
         env:
           RECHECK_BACKEND: java
         run: node -e "const assert = require('node:assert/strict'); const fs = require('node:fs'); const manifest = require.resolve('recheck-jar/package.json'); const jar = manifest.replace(/package\.json$/, 'recheck.jar'); assert.notEqual(jar, manifest); assert.ok(jar.endsWith('\\recheck.jar')); assert.ok(fs.statSync(jar).isFile()); assert.equal(require('recheck').checkSync('(a+)+$', '').status, 'vulnerable');"
+      - name: Exercise the custom browser batch launcher
+        run: npm test -- --run __tests__/utils-exec-open.test.ts
       - name: Run !command secrets through Git Bash
         run: npm test -- --run __tests__/command-secret-shell.test.ts
       # Linux CI skips this test because its file system is case-sensitive.
