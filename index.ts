@@ -169,9 +169,10 @@ export interface McpRuntimeSnapshotRequest {
 export const MCP_RUNTIME_TOOL_CALL_EVENT = "pi-mcp-adapter:runtime-tool-call:v1" as const;
 export const MCP_RUNTIME_TOOL_CALL_VERSION = 1 as const;
 
+/** A call that ran and failed, as on a tool error or a denied approval, keeps its `result`, whose content says why. */
 export type McpRuntimeToolCallResult =
   | { ok: true; result: AgentToolResult<Record<string, unknown>> }
-  | { ok: false; error: Error };
+  | { ok: false; error: Error; result?: AgentToolResult<Record<string, unknown>> };
 
 /** The adapter sets `result` to a promise during `emit()`; await it. */
 export interface McpRuntimeToolCallRequest {
@@ -1366,7 +1367,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         assertRuntimeGuard(guard);
         // Denials and tool errors resolve with details.error rather than rejecting.
         const failure = result.details?.error;
-        if (failure !== undefined) return { ok: false, error: new Error(`MCP tool call failed: ${String(failure)}`) };
+        if (failure !== undefined) return { ok: false, error: new Error(`MCP tool call failed: ${String(failure)}`), result };
         return { ok: true, result };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error : new Error(String(error)) };

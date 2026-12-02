@@ -187,6 +187,19 @@ describe("runtime MCP tool-call event", () => {
       .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("approval_denied") } });
   });
 
+  it("keeps the result of a tool error, whose content says why", async () => {
+    const toolResult = {
+      content: [{ type: "text", text: "Error: execution_failed: not_in_channel" }],
+      details: { mode: "call", error: "tool_error" },
+    };
+    mocks.executeCall.mockResolvedValue(toolResult);
+    const { handlers, callTool } = await startAdapter();
+    await handlers.get("session_start")?.({}, {});
+
+    await expect(callTool({ version: 1, tool: "search" }))
+      .resolves.toMatchObject({ ok: false, error: { message: "MCP tool call failed: tool_error" }, result: toolResult });
+  });
+
   it("reports an executeCall rejection as ok:false", async () => {
     mocks.executeCall.mockRejectedValue(new Error("connection closed"));
     const { handlers, callTool } = await startAdapter();
