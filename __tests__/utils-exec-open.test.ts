@@ -130,10 +130,10 @@ describe("openUrl on win32", () => {
     const output = join(directory, "received-url.txt");
     const actual = await vi.importActual<{ default: typeof crossSpawn }>("cross-spawn");
     vi.mocked(crossSpawn).mockImplementationOnce(actual.default);
-    await writeFile(browser, "@echo off\r\necho %~1>\"%~dp0received-url.txt\"\r\n");
+    await writeFile(browser, "@echo off\r\necho \"%~1\">\"%~dp0received-url.txt\"\r\n");
     try {
       await openUrl(expected, browser);
-      expect((await readFile(output, "utf8")).trimEnd()).toBe(expected);
+      expect((await readFile(output, "utf8")).trimEnd().replace(/^"|"$/g, "")).toBe(expected);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
