@@ -1,6 +1,5 @@
 import type { AgentToolResult, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { UrlElicitationRequiredError, type Client, type JsonSchemaType, type JsonSchemaValidator, type Progress, type RequestOptions } from "@modelcontextprotocol/client";
-import { createRequire } from "node:module";
 import type { McpExtensionState } from "./state.ts";
 import type { ToolMetadata } from "./types.ts";
 import { getServerPrefix, getToolNameCandidates, isServerDisabled, joinToolName, MAX_TOOL_NAME_LENGTH, parseUiPromptHandoff, resolveToolPrefix, type ServerEntry, type ToolPrefix } from "./types.ts";
@@ -32,6 +31,7 @@ import { createJsonSchemaValidator } from "./json-schema-validator.ts";
 import { describeProjectServerBlock, disabledServerReason } from "./project-server-trust.ts";
 import { findScriptTool } from "./script-tool-surface.ts";
 import { extractionServers } from "./extraction-settings.ts";
+import { checkSearchRegex } from "./regex-safety.ts";
 
 // index.ts reaches extraction through this lazily loaded module, so startup does not load it.
 export { applyExtraction, parseExtractFields } from "./extraction.ts";
@@ -50,7 +50,6 @@ export type NestedCallHandOff = (call: {
 type ClientCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
 type ClientReadResourceResult = Awaited<ReturnType<Client["readResource"]>>;
 
-const require = createRequire(import.meta.url);
 const proxyArgumentValidators = new WeakMap<object, JsonSchemaValidator<unknown>>();
 const MAX_REGEX_SEARCH_QUERY_LENGTH = 256;
 // Semantic scores are probabilities, and most hits after the first sit near zero, so only hits within this
@@ -76,12 +75,6 @@ function proxyArgumentValidationError(inputSchema: unknown, args: unknown): stri
   }
 }
 const INSTRUCTIONS_PREVIEW_LENGTH = 300;
-const REGEX_SAFETY_CHECK_PARAMS = {
-  attackTimeout: 50,
-  incubationTimeout: 50,
-  timeout: 250,
-} as const;
-
 const backgroundAuthWatchers = new WeakMap<McpExtensionState, Map<string, Promise<void>>>();
 
 type AutoAuthResult =
@@ -1092,22 +1085,21 @@ export function findTools(state: McpExtensionState, input: ToolSearchInput): Too
         { error: "query_too_long", query, maxLength: MAX_REGEX_SEARCH_QUERY_LENGTH },
       );
     }
+    const safety = checkSearchRegex(query);
+    if (safety === "failed") {
+      return failure("Regex query rejected because safety analysis failed.", { error: "unsafe_pattern", query });
+    }
+    if (safety === "invalid") {
+      return failure(`Invalid regex: ${query}`, { error: "invalid_pattern", query });
+    }
+    if (safety !== "safe") {
+      return failure(`Regex query rejected as unsafe (${safety}).`, { error: "unsafe_pattern", query, safetyStatus: safety });
+    }
     let pattern: RegExp;
     try {
       pattern = new RegExp(query, "i");
     } catch {
       return failure(`Invalid regex: ${query}`, { error: "invalid_pattern", query });
-    }
-    let safety;
-    try {
-      const { checkSync } = require("recheck") as typeof import("recheck");
-      safety = checkSync(query, "i", REGEX_SAFETY_CHECK_PARAMS);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      return failure("Regex query rejected because safety analysis failed.", { error: "unsafe_pattern", query, reason });
-    }
-    if (safety.status !== "safe") {
-      return failure(`Regex query rejected as unsafe (${safety.status}).`, { error: "unsafe_pattern", query, safetyStatus: safety.status });
     }
 
     const matches: RankedToolMatch[] = [];
