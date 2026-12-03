@@ -9,7 +9,7 @@ const CHECK_PROCESS_TIMEOUT = 2_000;
 const JS_CHECK_SCRIPT = `
   const fs = require('node:fs');
   const source = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const { check } = require(process.argv[1]);
+  const { check } = require(process.env.RECHECK_ENTRY);
   check(source, 'i', { attackTimeout: 50, incubationTimeout: 50, timeout: 1000 }).then(result => {
     const status = result.status === 'unknown' && result.error?.kind === 'invalid' ? 'invalid' : result.status;
     fs.writeSync(1, status);
@@ -77,8 +77,18 @@ function checkExternal(query: string, entry: string): "safe" | "vulnerable" | un
 
 function checkJs(query: string, entry: string, backend: "pure" | "worker"): RegexSafety {
   try {
-    const result = run(process.execPath, ["--input-type=commonjs", "-e", JS_CHECK_SCRIPT, "--", entry],
-      JSON.stringify(query), { ...process.env, RECHECK_BACKEND: backend });
+    const bun = !!process.versions.bun;
+    const args = ["-e", JS_CHECK_SCRIPT];
+    const nodeArgs = ["--input-type=commonjs", ...args];
+    const input = JSON.stringify(query);
+    const env = { ...process.env, RECHECK_BACKEND: backend, RECHECK_ENTRY: entry };
+    // In a compiled Bun app, execPath points to the app, not the CLI.
+    let result = run(bun ? "node" : process.execPath, nodeArgs, input, env);
+    // Try another runtime on a failed launch or nonzero exit, not after a watchdog kill.
+    if (!result.pid || (!result.error && result.status !== null && result.status !== 0)) {
+      result = bun ? run(process.execPath, args, input, { ...env, BUN_BE_BUN: "1" })
+        : run("node", nodeArgs, input, env);
+    }
     if (!result.error && result.status === 0) {
       const status = result.stdout;
       if (status === "safe" || status === "vulnerable" || status === "invalid" || status === "unknown") return status;

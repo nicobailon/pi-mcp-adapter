@@ -13,7 +13,18 @@ vi.mock("node:child_process", async importOriginal => {
 });
 
 const spawn = vi.mocked(spawnSync);
+const { spawnSync: realSpawn } = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+const node = process.execPath;
+const compiledPi = join(import.meta.dirname, "pi-compiled");
+const missingExecutable = join(import.meta.dirname, "missing-recheck-executable");
 const pattern = "^demo$";
+
+function forceCompiledBun() {
+  vi.stubGlobal("process", Object.create(process, {
+    execPath: { value: compiledPi },
+    versions: { value: { ...process.versions, bun: "1.4.5" } },
+  }));
+}
 
 function forceNative(path = "mock-native") {
   vi.stubEnv("RECHECK_BACKEND", "native");
@@ -23,11 +34,12 @@ function forceNative(path = "mock-native") {
 afterEach(() => {
   spawn.mockReset();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("regex search safety", () => {
   it("uses the real pure checker after a native launch failure", () => {
-    forceNative(join(import.meta.dirname, "missing-recheck-executable"));
+    forceNative(missingExecutable);
     expect(checkSearchRegex(pattern)).toBe("safe");
     expect(spawn).toHaveBeenCalledTimes(2);
     expect(spawn.mock.calls[1]?.[2]?.env?.RECHECK_BACKEND).toBe("pure");
@@ -78,14 +90,64 @@ describe("regex search safety", () => {
     expect(spawn.mock.calls[0]?.[2]?.input).toBe(JSON.stringify(query));
   });
 
-  it.each(["native", "java"])("directly kills and reaps a stuck %s checker before fallback", async backend => {
+  it("uses PATH Node instead of invoking the compiled Bun app", () => {
+    vi.stubEnv("RECHECK_BACKEND", "native");
+    forceCompiledBun();
+    spawn.mockImplementation((command, args, options) => realSpawn(
+      node, command === "node" ? args : ["-e", "process.exit(64)"], options,
+    ));
+
+    expect(checkSearchRegex("^中文$")).toBe("safe");
+    vi.stubEnv("RECHECK_BACKEND", "pure");
+    expect(checkSearchRegex("(a+)+$")).toBe("vulnerable");
+    expect(spawn.mock.calls.map(([command]) => command)).toEqual(["node", "node"]);
+  });
+
+  it.each(["missing", "broken"])("uses compiled Bun in CLI mode when PATH Node is %s", failure => {
+    vi.stubEnv("RECHECK_BACKEND", "pure");
+    forceCompiledBun();
+    spawn.mockImplementation((command, args, options) => {
+      if (command === "node" && failure === "missing") return realSpawn(missingExecutable, args, options);
+      // Run the real script only if the compiled app was started in Bun CLI mode, with Bun-compatible args.
+      const bunCli = command === compiledPi && options?.env?.BUN_BE_BUN === "1" && args?.[0] === "-e";
+      return realSpawn(node, bunCli ? args : ["-e", "process.exit(64)"], options);
+    });
+
+    expect(checkSearchRegex("^中文\n?$")).toBe("safe");
+    expect(spawn.mock.calls.map(([command]) => command)).toEqual(["node", compiledPi]);
+    expect(spawn.mock.calls[1]?.[1]).toEqual(["-e", expect.any(String)]);
+    expect(spawn.mock.calls[1]?.[2]).toMatchObject({ timeout: 2_000, killSignal: "SIGKILL", stdio: ["pipe", "pipe", "ignore"] });
+  });
+
+  it("does not retry with Bun after PATH Node hits the watchdog", () => {
+    vi.stubEnv("RECHECK_BACKEND", "pure");
+    forceCompiledBun();
+    spawn.mockReturnValueOnce({
+      pid: 1, output: [], stderr: null, signal: "SIGKILL", status: null, stdout: "",
+      error: Object.assign(new Error("checker timed out"), { code: "ETIMEDOUT" }),
+    });
+
+    expect(checkSearchRegex(pattern)).toBe("failed");
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(spawn.mock.calls[0]?.[0]).toBe("node");
+  });
+
+  it("looks up Node on PATH if the current Node executable is gone", () => {
+    vi.stubEnv("RECHECK_BACKEND", "pure");
+    vi.stubGlobal("process", Object.create(process, { execPath: { value: missingExecutable } }));
+    spawn.mockImplementation((command, args, options) => realSpawn(command === "node" ? node : command, args, options));
+
+    expect(checkSearchRegex(pattern)).toBe("safe");
+    expect(spawn.mock.calls.map(([command]) => command)).toEqual([missingExecutable, "node"]);
+  });
+
+  it.each(["native", "java"])("directly kills and reaps a stuck %s checker before fallback", backend => {
     vi.stubEnv("RECHECK_BACKEND", backend);
     vi.stubEnv("RECHECK_BIN", "mock-native");
     vi.stubEnv("RECHECK_JAR", "mock.jar");
     const dir = mkdtempSync(join(tmpdir(), "pi-regex-check-"));
     const pidFile = join(dir, "pid");
-    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
-    spawn.mockImplementationOnce((_file, _args, options) => actual.spawnSync(process.execPath, ["-e", `
+    spawn.mockImplementationOnce((_file, _args, options) => realSpawn(process.execPath, ["-e", `
       require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       console.error('native startup');
       setTimeout(() => {}, 15_000);
