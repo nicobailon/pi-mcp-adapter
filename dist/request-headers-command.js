@@ -154,7 +154,7 @@ function resolvedCommand(config) {
     }
     return {
         command: interpolateEnvVars(config.command),
-        args: (config.args ?? []).map(interpolateEnvVars),
+        args: (config.args ?? []).map((arg) => interpolateEnvVars(arg)),
         env: {
             ...process.env,
             ...Object.fromEntries(Object.entries(config.env ?? {}).map(([key, value]) => [key, interpolateEnvVars(value)])),
