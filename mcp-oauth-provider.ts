@@ -131,7 +131,7 @@ export function setOAuthCallbackPath(path: string): void {
 export interface McpOAuthConfig {
   grantType?: "authorization_code" | "client_credentials"
   clientId?: string
-  clientSecret?: string
+  clientSecret?: string | { expression: string }
   clientMetadataUrl?: string
   scope?: string
   authorizationParams?: Record<string, string>
@@ -418,15 +418,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
           this.storageOptions,
         )
       }
-      const clientSecret = this.config.clientSecret?.startsWith("!")
-        ? resolveCommandSecret(
-          this.config.clientSecret,
-          `MCP server "${this.serverName}" OAuth clientSecret`,
-        )
-        : this.config.clientSecret
+      const { clientSecret } = this.config
       return {
         client_id: this.config.clientId,
-        client_secret: clientSecret,
+        client_secret: typeof clientSecret === "object"
+          ? resolveCommandSecret(clientSecret.expression, `MCP server "${this.serverName}" OAuth clientSecret`)
+          : clientSecret,
         ...(issuer !== undefined ? { issuer } : {}),
       } as IssuerBoundClientInformation
     }

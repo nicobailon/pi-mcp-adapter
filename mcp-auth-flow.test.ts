@@ -4,6 +4,8 @@
 
 import { describe, it, before, after } from "node:test"
 import assert from "node:assert"
+import childProcess from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
 import { existsSync, rmSync, mkdirSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
@@ -25,6 +27,7 @@ import {
   waitForAuthorizationResponse,
 } from "./mcp-auth-flow.ts"
 import { isCallbackServerRunning } from "./mcp-callback-server.ts"
+import { McpOAuthProvider } from "./mcp-oauth-provider.ts"
 import { updateTokens, updateClientInfo, getAuthForUrl, clearAllCredentials } from "./mcp-auth.ts"
 import { supportsOAuth } from "./utils.ts"
 import type { ServerEntry } from "./types.ts"
@@ -311,6 +314,49 @@ describe("mcp-auth-flow", () => {
         /OAuth authentication cancelled/,
       )
     })
+  })
+
+  describe("OAuth clientSecret", () => {
+    const cases = [
+      ["keeps a leading bang from the environment literal", "${DEMO_SECRET}", "!echo should-not-run", "!echo should-not-run"],
+      ["preserves both bangs from the environment", "${DEMO_SECRET}", "!!example", "!!example"],
+      ["does not interpolate the secret twice", "${DEMO_SECRET}", "!${DEMO_SECRET}", "!${DEMO_SECRET}"],
+      ["unescapes an explicit double bang", "!!literal", "", "!literal"],
+      ["interpolates escaped values", "!!${DEMO_SECRET}", "example", "!example"],
+      ["keeps plain secrets", "plain", "", "plain"],
+      ["interpolates ordinary values", "${DEMO_SECRET}", "example", "example"],
+      ["keeps empty secrets", "", "", ""],
+      ["keeps empty environment values", "${DEMO_SECRET}", "", ""],
+      ["runs only an explicit command, lazily", "!demo-helper ${DEMO_SECRET}", "example", "demo-output", "demo-helper ${DEMO_SECRET}"],
+    ] as const
+    for (const [name, clientSecret, value, expected, command] of cases) {
+      it(name, async (t) => {
+        const commands: string[] = []
+        const spawn = t.mock.method(childProcess, "spawnSync", (file: string, args: unknown) => {
+          if (file === "where") return { status: 1, stdout: "" } // Windows shell lookup
+          commands.push(Array.isArray(args) ? args[1] : file)
+          return { status: 0, stdout: "  demo-output\n" }
+        })
+        syncBuiltinESMExports()
+        const previous = process.env.DEMO_SECRET
+        try {
+          process.env.DEMO_SECRET = value
+          const url = "https://example.test/mcp"
+          const config = extractOAuthConfig({ url, oauth: { clientId: "demo-client", clientSecret } })
+          const provider = new McpOAuthProvider("demo-server", url, config, { onRedirect: async () => {} })
+          assert.strictEqual(provider.clientMetadata.token_endpoint_auth_method, expected ? "client_secret_post" : "none")
+          assert.deepStrictEqual(commands, [])
+          const info = await provider.clientInformation()
+          assert.deepStrictEqual(commands, command ? [command] : [])
+          assert.strictEqual(info?.client_secret, expected)
+        } finally {
+          spawn.mock.restore()
+          syncBuiltinESMExports()
+          if (previous === undefined) delete process.env.DEMO_SECRET
+          else process.env.DEMO_SECRET = previous
+        }
+      })
+    }
   })
 
   describe("authenticate / completeAuth", () => {
