@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Warnings from the MCP SDK, such as `[mcp-sdk] OAuth "invalid_grant" — invalidating the stored tokens and retrying authorization` when another Pi session has already used a server's refresh token, no longer print over Pi's prompt. In the terminal UI they now go to `~/.pi/agent/mcp.log`. The SDK usually recovers by itself, and when it can't, the adapter still tells you the server needs you to sign in again. Thanks to [@oryband](https://github.com/oryband) for reporting [#952](https://github.com/nicobailon/pi-mcp-adapter/issues/952).
 - When you turn a server off or on in the `/mcp` panel (`ctrl+d`), the panel now shows which file Save will write, the project's `.pi/mcp-adapter.json`, before you save. Before, Save said nothing, so a server whose row named your global config was turned off in that project only, with no hint of where. With `PI_MCP_CONFIG_MODE=exclusive`, which never reads that project file, the panel says Save can't change servers there and names the file to edit, and Save and `/mcp-adapter disable|enable` refuse instead of writing a file that has no effect. Thanks to [@ackalker](https://github.com/ackalker) for reporting [#958](https://github.com/nicobailon/pi-mcp-adapter/issues/958).
 
+### Changed
+
+- With `approveTools` set to a list, `mcp` searches, `describe`, and calls are faster for tools the list doesn't name. The adapter used to rebuild the names of every tool on every server to check each result for approval; it now does that only when a selector matches one of the tool's older names. A search over 1,000 tools across 20 servers went from about 150 ms to 6 ms, with the same output.
+
 ## [7.0.1] - 2026-11-03
 
 ### Highlights

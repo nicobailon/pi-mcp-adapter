@@ -98,6 +98,8 @@ export function isToolCallApprovalRequired(
     const legacyEmittedName = [...currentCandidates].find(candidate => candidate !== toolMeta.originalName)?.replace(/-/g, "_");
     if (legacyEmittedName) legacyCandidates.add(legacyEmittedName);
     for (const candidate of currentCandidates) legacyCandidates.delete(candidate);
+    const legacyPatterns = approval.filter(pattern => matchesToolPattern(legacyCandidates, [pattern]));
+    if (legacyPatterns.length === 0) return false;
     const otherCurrentCandidates = new Set<string>();
     for (const tool of toolMetadata.get(serverName) ?? []) {
       for (const candidate of getToolNameCandidates(tool.originalName, serverName, prefix, false)) {
@@ -105,10 +107,7 @@ export function isToolCallApprovalRequired(
       }
     }
     for (const candidate of currentCandidates) otherCurrentCandidates.delete(candidate);
-    return approval.some(pattern =>
-      matchesToolPattern(legacyCandidates, [pattern])
-      && !matchesToolPattern(otherCurrentCandidates, [pattern]),
-    );
+    return legacyPatterns.some(pattern => !matchesToolPattern(otherCurrentCandidates, [pattern]));
   }
 
 
@@ -119,6 +118,10 @@ export function isToolCallApprovalRequired(
   const legacyEmittedName = [...currentCandidates].find(candidate => candidate !== toolMeta.originalName)?.replace(/-/g, "_");
   if (legacyEmittedName) legacyCandidates.add(legacyEmittedName);
   for (const candidate of currentCandidates) legacyCandidates.delete(candidate);
+  // Only a pattern that matches a legacy name needs the other tools' current names, so a call no
+  // pattern names skips building them from every tool of every server.
+  const legacyPatterns = approval.filter(pattern => matchesToolPattern(legacyCandidates, [pattern]));
+  if (legacyPatterns.length === 0) return false;
   const otherCurrentCandidates = new Set<string>();
   for (const [name, metadata] of toolMetadata) {
     const otherPrefix = resolveToolPrefix(config.mcpServers[name], config.settings?.toolPrefix);
@@ -130,10 +133,7 @@ export function isToolCallApprovalRequired(
   }
   for (const candidate of currentCandidates) otherCurrentCandidates.delete(candidate);
 
-  return approval.some(pattern =>
-    matchesToolPattern(legacyCandidates, [pattern])
-    && !matchesToolPattern(otherCurrentCandidates, [pattern]),
-  );
+  return legacyPatterns.some(pattern => !matchesToolPattern(otherCurrentCandidates, [pattern]));
 }
 
 function isMcpToolApprovalDecision(value: unknown): value is McpToolApprovalDecision {
