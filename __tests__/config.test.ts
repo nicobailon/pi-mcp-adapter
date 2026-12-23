@@ -2568,6 +2568,29 @@ describe("config discovery", () => {
     expect(KNOWN_SERVER_PRESETS.find(({ id }) => id === "chrome-devtools")?.entry.protocolVersion).toBeUndefined();
   });
 
+  it("includes official Kling AI Global and China Mainland OAuth remote presets", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "pi-mcp-kling-preset-")), "mcp.json");
+    const { KNOWN_SERVER_PRESETS, previewSharedServerEntry, writeSharedServerEntry } = await import("../config.ts");
+    const klingGlobal = KNOWN_SERVER_PRESETS.find(({ id }) => id === "kling-ai");
+    const klingCn = KNOWN_SERVER_PRESETS.find(({ id }) => id === "kling-ai-cn");
+
+    expect(klingGlobal?.entry).toEqual({
+      url: "https://kling.ai/mcp/plugin",
+      auth: "oauth",
+      protocolVersion: "auto",
+    });
+    expect(klingCn?.entry).toEqual({
+      url: "https://klingai.com/mcp/plugin",
+      auth: "oauth",
+      protocolVersion: "auto",
+    });
+    expect(previewSharedServerEntry(path, klingGlobal!.id, klingGlobal!.entry).diffText).toContain("https://kling.ai/mcp/plugin");
+    writeSharedServerEntry(path, klingCn!.id, klingCn!.entry);
+    expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({
+      mcpServers: { "kling-ai-cn": klingCn!.entry },
+    });
+  });
+
   it("ignores Pi mcp.json files entirely", async () => {
     const home = mkdtempSync(join(tmpdir(), "pi-mcp-cutover-home-"));
     const project = mkdtempSync(join(tmpdir(), "pi-mcp-cutover-project-"));
