@@ -60,7 +60,7 @@ describe("adapter warnings in the TUI", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("reports a skipped deferred tool once through Pi, not the terminal", async () => {
+  it("reports a skipped deferred tool once per session through Pi, not the terminal", async () => {
     vi.stubEnv("MCP_DIRECT_TOOLS", undefined);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const configPath = join(agentDir, "mcp-adapter.json");
@@ -93,6 +93,20 @@ describe("adapter warnings in the TUI", () => {
     try {
       await session.bindExtensions({ mode: "tui", uiContext: uiContext as never });
       await vi.waitFor(() => expect(skips()).toEqual([[line, "warning"]]), { timeout: 10_000 });
+
+      // Each reconnect syncs the tools again.
+      const reconnect = () => session.extensionRunner.getCommand("mcp-adapter")!.handler("reconnect fixture", session.extensionRunner.createCommandContext());
+      const reconnects = () => notify.mock.calls.filter(([message]) => String(message).startsWith("MCP: Reconnected to fixture"));
+      await reconnect();
+      expect(reconnects()).toHaveLength(1);
+      expect(skips()).toHaveLength(1);
+
+      await session.extensionRunner.emit({ type: "session_shutdown", reason: "new" });
+      await session.extensionRunner.emit({ type: "session_start", reason: "new" });
+      await vi.waitFor(() => expect(skips()).toHaveLength(2), { timeout: 10_000 });
+      await reconnect();
+      expect(reconnects()).toHaveLength(2);
+      expect(skips()).toEqual([[line, "warning"], [line, "warning"]]);
       expect(warn.mock.calls.filter(([message]) => String(message).includes("skipping deferred tool"))).toEqual([]);
     } finally {
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
