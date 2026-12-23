@@ -79,6 +79,18 @@ export const KNOWN_SERVER_PRESETS: readonly KnownServerPreset[] = [
     entry: { url: "https://mcp.notion.com/mcp", auth: "oauth", protocolVersion: "auto" },
   },
   {
+    id: "kling-ai",
+    name: "Kling AI (Global)",
+    summary: "Generate videos (Kling 4.5 Preview), images, and Audio 1.0 via kling.ai.",
+    entry: { url: "https://kling.ai/mcp/plugin", auth: "oauth", protocolVersion: "auto" },
+  },
+  {
+    id: "kling-ai-cn",
+    name: "Kling AI (China Mainland)",
+    summary: "可灵 AI 国内站视频/图片/音频生成（klingai.com）。",
+    entry: { url: "https://klingai.com/mcp/plugin", auth: "oauth", protocolVersion: "auto" },
+  },
+  {
     id: "github",
     name: "GitHub",
     summary: "Work with GitHub using your GitHub CLI sign-in. Needs `gh` installed and `gh auth login` done.",
