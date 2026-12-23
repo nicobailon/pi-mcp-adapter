@@ -928,9 +928,11 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         : [];
       if (state) state.scriptToolIssues = scriptToolIssuesOf(state);
     }
+    const skipped: string[] = [];
     const specs: DeferredToolSpec[] = taken
-      ? resolveDeferredToolSpecs(config, cache, { names: taken, directTools: directToolsIgnoringBackoff(config, cache, directSpecs), owners: deferredNameOwners })
+      ? resolveDeferredToolSpecs(config, cache, { names: taken, directTools: directToolsIgnoringBackoff(config, cache, directSpecs), owners: deferredNameOwners, onSkip: (line) => skipped.push(line) })
       : [];
+    deliverDeferredToolSkips(skipped);
     const nextNames = new Set<string>();
     // One map per server, so looking up each spec's cached tool is O(1).
     const toolsByServer = new Map<string, Map<string, CachedTool>>();
@@ -1096,6 +1098,18 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       deliveredScriptToolIssues.add(issue);
       if (ctx.hasUI) callReentrant(() => ctx.ui.notify(issue, "warning"));
       else console.warn(`MCP: ${issue}`);
+    }
+  }
+
+  // Once per session, like the issues above. Syncs before the session has a context stay quiet; its own sync reports.
+  function deliverDeferredToolSkips(lines: readonly string[]): void {
+    const ctx = sessionCtx;
+    if (!ctx) return;
+    for (const line of lines) {
+      if (deliveredScriptToolIssues.has(line)) continue;
+      deliveredScriptToolIssues.add(line);
+      if (ctx.hasUI) callReentrant(() => ctx.ui.notify(line, "warning"));
+      else console.warn(line);
     }
   }
 

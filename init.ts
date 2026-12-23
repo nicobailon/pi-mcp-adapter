@@ -131,9 +131,6 @@ export async function initializeMcp(
     ? undefined
     : options.configPath ?? (pi.getFlag("mcp-config") as string | undefined);
   const projectServersFlag = options.config !== undefined ? undefined : pi.getFlag("mcp-project-servers");
-  if (projectServersFlag !== undefined && projectServersFlag !== "allow") {
-    console.warn(`Ignoring --mcp-project-servers ${JSON.stringify(projectServersFlag)}; the only accepted value is "allow"`);
-  }
   const cwd = ctx.cwd;
   const hasUI = ctx.hasUI;
   const mode = ctx.mode;
@@ -158,6 +155,12 @@ export async function initializeMcp(
     }
   }
   const ui = rawUi ? createOwnedUi(rawUi, owner) : undefined;
+  // The load-time run has no UI and excludes project servers; the session's run reports the flag.
+  if (!options.excludeProjectServers && projectServersFlag !== undefined && projectServersFlag !== "allow") {
+    const line = `Ignoring --mcp-project-servers ${JSON.stringify(projectServersFlag)}; the only accepted value is "allow"`;
+    if (hasUI) ui?.notify(line, "warning");
+    else console.warn(line);
+  }
   const runtimeSignal = combineAbortSignals(owner.signal, initialSignal);
   const loadedConfig = options.config === undefined ? loadMcpConfig(configPath, cwd) : undefined;
   const trustResult: ProjectTrustResult = loadedConfig === undefined
