@@ -184,7 +184,6 @@
     "logger.ts",
     "errors.ts",
     "app-bridge.bundle.js",
-    "banner.png",
     "README.md",
     "docs",
     "CHANGELOG.md",
