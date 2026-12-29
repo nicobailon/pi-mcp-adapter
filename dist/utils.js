@@ -104,11 +104,13 @@ function launch(target, browser, failure) {
     });
 }
 export async function openUrl(url, browser) {
-    const { protocol } = new URL(url);
-    if (protocol !== "http:" && protocol !== "https:") {
-        throw new Error(`Refusing to open a ${protocol} URL; only http and https URLs are opened`);
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error(`Refusing to open a ${parsed.protocol} URL; only http and https URLs are opened`);
     }
-    await launch(url, browser, "Failed to open browser");
+    // The normalized href percent-encodes `"`, so a server-supplied URL can't close the quotes a
+    // .cmd/.bat BROWSER helper puts around its argument.
+    await launch(parsed.href, browser, "Failed to open browser");
 }
 export async function openPath(targetPath) {
     await launch(targetPath, undefined, "Failed to open path");

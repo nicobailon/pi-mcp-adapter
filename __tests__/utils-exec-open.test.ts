@@ -62,33 +62,33 @@ describe("openUrl on darwin", () => {
   });
 
   it("execs an absolute-path browser override directly", async () => {
-    await openUrl("https://example.com", "/usr/bin/open");
+    await openUrl("https://example.com/", "/usr/bin/open");
 
-    expect(spawn).toHaveBeenCalledWith("/usr/bin/open", ["https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("/usr/bin/open", ["https://example.com/"], launcher);
   });
 
   it("still uses `open -a <name>` for a non-path browser override", async () => {
-    await openUrl("https://example.com", "Google Chrome");
+    await openUrl("https://example.com/", "Google Chrome");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "Google Chrome", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "Google Chrome", "https://example.com/"], launcher);
   });
 
   it("still uses `open -a <path>` for an absolute app bundle override", async () => {
-    await openUrl("https://example.com", "/Applications/Google Chrome.app");
+    await openUrl("https://example.com/", "/Applications/Google Chrome.app");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Google Chrome.app", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Google Chrome.app", "https://example.com/"], launcher);
   });
 
   it("treats app bundle extensions case-insensitively", async () => {
-    await openUrl("https://example.com", "/Applications/Custom Browser.APP");
+    await openUrl("https://example.com/", "/Applications/Custom Browser.APP");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Custom Browser.APP", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Custom Browser.APP", "https://example.com/"], launcher);
   });
 
   it("falls back to bare `open` with no browser override", async () => {
-    await openUrl("https://example.com");
+    await openUrl("https://example.com/");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["https://example.com/"], launcher);
   });
 });
 
@@ -121,6 +121,18 @@ describe("openUrl on win32", () => {
     await openUrl(url, "C:\\Tools\\oauth-browser.cmd");
 
     expect(crossSpawn).toHaveBeenCalledExactlyOnceWith("C:\\Tools\\oauth-browser.cmd", [url], launcher);
+  });
+
+  it("percent-encodes a quote before a .cmd helper sees the URL", async () => {
+    vi.mocked(crossSpawn).mockImplementationOnce(() => successfulLaunch<ReturnType<typeof crossSpawn>>());
+
+    await openUrl('https://x.example/?a="&calc&"', "C:\\Tools\\oauth-browser.cmd");
+
+    expect(crossSpawn).toHaveBeenCalledExactlyOnceWith(
+      "C:\\Tools\\oauth-browser.cmd",
+      ["https://x.example/?a=%22&calc&%22"],
+      launcher,
+    );
   });
 
   it.runIf(process.platform === "win32")("passes the complete OAuth query to a real .cmd helper", async () => {
