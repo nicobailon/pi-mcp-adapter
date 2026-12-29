@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, readdirSync, statSync, writeFil
 import { join, dirname, extname, resolve, sep } from "node:path";
 import { getAgentPath } from "./agent-dir.js";
 import { throwIfAborted } from "./abort.js";
-import crossSpawn from "cross-spawn";
+import { spawn as crossSpawn, spawnSync as crossSpawnSync } from "cross-spawn";
 const CACHE_VERSION = 2;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EXACT_PACKAGE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?$/;
@@ -374,7 +374,7 @@ function getNpmCacheDir() {
         return npmCacheDirCached;
     }
     try {
-        const result = crossSpawn.sync("npm", ["config", "get", "cache"], { encoding: "utf-8" });
+        const result = crossSpawnSync("npm", ["config", "get", "cache"], { encoding: "utf-8" });
         if (result.status === 0) {
             const path = String(result.stdout).trim();
             npmCacheDirCached = path || null;
