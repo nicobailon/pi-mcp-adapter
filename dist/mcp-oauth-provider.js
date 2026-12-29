@@ -326,7 +326,7 @@ export class McpOAuthProvider {
                 updateClientInfo(this.serverName, { clientId: this.config.clientId, issuer, configPreRegistered: true }, this.serverUrl, this.storageOptions);
             }
             const clientSecret = this.config.clientSecret?.startsWith("!")
-                ? resolveCommandSecret(this.config.clientSecret, `MCP server "${this.serverName}" OAuth clientSecret`)
+                ? resolveCommandSecret(this.config.clientSecret, `MCP server "${this.serverName}" OAuth clientSecret`, this.config.commandCwd)
                 : this.config.clientSecret;
             return {
                 client_id: this.config.clientId,

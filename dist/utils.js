@@ -227,7 +227,7 @@ export function getWindowsCommandBash() {
         windowsCommandBash = findWindowsBash();
     return windowsCommandBash ?? undefined;
 }
-export function resolveCommandSecret(value, context) {
+export function resolveCommandSecret(value, context, cwd) {
     if (value === undefined)
         return undefined;
     if (value.startsWith("!!"))
@@ -240,6 +240,7 @@ export function resolveCommandSecret(value, context) {
         maxBuffer: COMMAND_SECRET_MAX_OUTPUT_BYTES,
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
+        ...(cwd !== undefined ? { cwd } : {}),
     };
     const bash = getWindowsCommandBash();
     const result = bash === undefined
@@ -263,12 +264,12 @@ export function resolveCommandSecret(value, context) {
     return resolved;
 }
 /** Resolve command markers in a configured record without mutating the input. */
-export function resolveCommandSecretsRecord(values, context) {
+export function resolveCommandSecretsRecord(values, context, cwd) {
     if (!values)
         return undefined;
     return Object.fromEntries(Object.entries(values).map(([key, value]) => [
         key,
-        resolveCommandSecret(value, context(key)),
+        resolveCommandSecret(value, context(key), cwd),
     ]));
 }
 export function resolveServerUrl(definition, environment = process.env) {

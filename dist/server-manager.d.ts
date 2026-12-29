@@ -59,7 +59,7 @@ type ConnectionInitializedListener = (serverName: string) => void;
 export type ToolRefreshResult = "updated" | "unchanged" | "superseded" | "refresh-timeout";
 export declare function isTransientHttpConnectError(error: unknown): boolean;
 export declare class McpServerManager {
-    private readonly defaultCwd?;
+    readonly defaultCwd?: string | undefined;
     private connections;
     private connectPromises;
     private connectOAuthAuthorities;
@@ -87,7 +87,10 @@ export declare class McpServerManager {
     private traceWriter;
     private providerToken;
     private stopped;
-    /** Session cwd: the root sent to servers, and the default cwd for stdio servers without a config `cwd`. */
+    /**
+     * Session cwd: the root sent to servers, the default cwd for stdio servers without a config `cwd`,
+     * and where `!command` secrets and `requestHeadersCommand` run.
+     */
     constructor(defaultCwd?: string | undefined);
     setSamplingConfig(config: ServerSamplingConfig | undefined): void;
     setMetadataListChangedListener(listener: MetadataListChangedListener | undefined): void;

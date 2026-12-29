@@ -243,7 +243,10 @@ export class McpServerManager {
     traceWriter;
     providerToken;
     stopped = false;
-    /** Session cwd: the root sent to servers, and the default cwd for stdio servers without a config `cwd`. */
+    /**
+     * Session cwd: the root sent to servers, the default cwd for stdio servers without a config `cwd`,
+     * and where `!command` secrets and `requestHeadersCommand` run.
+     */
     constructor(defaultCwd) {
         this.defaultCwd = defaultCwd;
     }
@@ -947,7 +950,7 @@ export class McpServerManager {
             const stdioTransport = new StdioClientTransport({
                 command,
                 args,
-                env: resolveEnv(definition.env, name, isBuiltInAgentPlugin(definition, "env") || definition.literalEnv === true, definition.inheritEnv !== false),
+                env: resolveEnv(definition.env, name, isBuiltInAgentPlugin(definition, "env") || definition.literalEnv === true, definition.inheritEnv !== false, this.defaultCwd),
                 ...(cwd !== undefined ? { cwd } : {}),
                 stderr: definition.debug ? "inherit" : "pipe",
             });
@@ -1365,10 +1368,10 @@ export class McpServerManager {
             headers = { ...definition.headers };
         }
         else if (oauthEnabled) {
-            headers = Object.fromEntries(resolveOAuthHeaders(definition.headers));
+            headers = Object.fromEntries(resolveOAuthHeaders(definition.headers, this.defaultCwd !== undefined ? { cwd: this.defaultCwd } : {}));
         }
         else {
-            headers = resolveCommandSecretsRecord(definition.headers, key => `MCP server "${serverName}" HTTP header "${key}"`) ?? {};
+            headers = resolveCommandSecretsRecord(definition.headers, key => `MCP server "${serverName}" HTTP header "${key}"`, this.defaultCwd) ?? {};
         }
         // Resolve bearer auth before creating requestInit so every attempted
         // transport receives the same headers.
@@ -1379,7 +1382,7 @@ export class McpServerManager {
         let bearerCommandResolver;
         if (definition.auth === "bearer") {
             if (commandBearer) {
-                bearerCommandResolver = new BearerCommandResolver(commandBearer, `MCP server "${serverName}" HTTP bearer token`);
+                bearerCommandResolver = new BearerCommandResolver(commandBearer, `MCP server "${serverName}" HTTP bearer token`, undefined, this.defaultCwd);
                 // Eager resolve so a broken command surfaces at connect time, not at
                 // the first tool call.
                 await bearerCommandResolver.resolve(signal);
@@ -1417,7 +1420,7 @@ export class McpServerManager {
                 }
                 if (!oauthAuthority)
                     throw new Error(`Missing OAuth authority for ${serverName}`);
-                const provider = new McpOAuthProvider(serverName, serverUrl, extractOAuthConfig(definition), { onRedirect: async () => { } }, this.authStorageOptions, this.oauthRuntime?.signal, undefined, oauthAuthority);
+                const provider = new McpOAuthProvider(serverName, serverUrl, extractOAuthConfig(definition, this.defaultCwd), { onRedirect: async () => { } }, this.authStorageOptions, this.oauthRuntime?.signal, undefined, oauthAuthority);
                 provider.setAuthFetch(createOAuthFetch(serverUrl, () => serviceHeaders, combineAbortSignals(this.oauthRuntime?.signal, signal), caFetch ? { delegate: caFetch.fetch } : {}));
                 return provider;
             };
@@ -1446,7 +1449,7 @@ export class McpServerManager {
                     : { status: "explicit", provider: createAuthProvider() }
                 : { status: "disabled" };
             const commandFetch = definition.requestHeadersCommand
-                ? createRequestHeadersCommandFetch(definition.requestHeadersCommand, caFetch?.fetch)
+                ? createRequestHeadersCommandFetch(definition.requestHeadersCommand, caFetch?.fetch, this.defaultCwd)
                 : caFetch?.fetch;
             // requestHeadersCommand stays last in the header chain.
             const bearerFetch = bearerCommandResolver
@@ -1881,7 +1884,7 @@ export class McpServerManager {
 /**
  * Resolve environment variables with interpolation.
  */
-function resolveEnv(env, serverName, literalEnv = false, inheritEnv = true) {
+function resolveEnv(env, serverName, literalEnv = false, inheritEnv = true, commandCwd) {
     const resolved = {};
     if (inheritEnv) {
         for (const [key, value] of Object.entries(process.env)) {
@@ -1891,7 +1894,7 @@ function resolveEnv(env, serverName, literalEnv = false, inheritEnv = true) {
     }
     if (literalEnv)
         return env ? { ...resolved, ...env } : resolved;
-    const overrides = resolveCommandSecretsRecord(env, key => `MCP server "${serverName}" stdio env "${key}"`);
+    const overrides = resolveCommandSecretsRecord(env, key => `MCP server "${serverName}" stdio env "${key}"`, commandCwd);
     return overrides ? { ...resolved, ...overrides } : resolved;
 }
 function normalizeRequestTimeoutMs(timeoutMs) {

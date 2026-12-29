@@ -30,6 +30,8 @@ export interface McpOAuthConfig {
     logoUri?: string;
     authServerMetadataUrl?: string;
     skipIssuerMetadataValidation?: boolean;
+    /** The Pi session directory a `!command` clientSecret runs in. */
+    commandCwd?: string;
 }
 /** Callbacks for OAuth flow interactions */
 export interface McpOAuthCallbacks {

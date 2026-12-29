@@ -290,6 +290,7 @@ function ensureBackgroundAuthWatcher(
     authStorageOptions: state.authStorageOptions,
     runtime: state.oauthRuntime,
     openAuthorizationUrl: state.openBrowser,
+    cwd: state.manager.defaultCwd,
   };
   const watcher = authenticate(serverName, serverUrl, definition, authOptions).then(async (status) => {
     throwIfAborted(state.owner.signal);
@@ -429,6 +430,7 @@ async function attemptAutoAuth(
       ...(signal ? { signal } : {}),
       runtime: state.oauthRuntime,
       openAuthorizationUrl: state.openBrowser,
+      cwd: state.manager.defaultCwd,
     });
     return { status: "success" };
   } catch (error) {
@@ -654,13 +656,12 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
       };
     }
 
-    const { authorizationUrl } = state.authStorageOptions
-      ? ownedSignal
-        ? await startAuth(serverName, serverUrl, definition, { authStorageOptions: state.authStorageOptions, signal: ownedSignal, runtime: state.oauthRuntime })
-        : await startAuth(serverName, serverUrl, definition, { authStorageOptions: state.authStorageOptions, runtime: state.oauthRuntime })
-      : ownedSignal
-        ? await startAuth(serverName, serverUrl, definition, { signal: ownedSignal, runtime: state.oauthRuntime })
-        : await startAuth(serverName, serverUrl, definition, { runtime: state.oauthRuntime });
+    const { authorizationUrl } = await startAuth(serverName, serverUrl, definition, {
+      ...(state.authStorageOptions ? { authStorageOptions: state.authStorageOptions } : {}),
+      ...(ownedSignal ? { signal: ownedSignal } : {}),
+      runtime: state.oauthRuntime,
+      cwd: state.manager.defaultCwd,
+    });
     if (!authorizationUrl) {
       return {
         content: [{ type: "text" as const, text: `OAuth authentication successful for "${serverName}".` }],

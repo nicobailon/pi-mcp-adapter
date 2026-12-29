@@ -7,10 +7,15 @@ import { interpolateEnvRecord, resolveCommandSecretsRecord } from "./utils.ts"
  * TypeError is fatal to the native SDK's fresh and cached discovery paths; ordinary
  * errors can be swallowed and allow authentication to continue without credentials.
  */
-type OAuthHeaderOptions = { commands?: boolean; literal?: boolean }
+type OAuthHeaderOptions = {
+  commands?: boolean
+  literal?: boolean
+  /** The Pi session directory header commands run in. */
+  cwd?: string
+}
 
 export function resolveOAuthHeaders(values: Record<string, string> | undefined, options: OAuthHeaderOptions = {}): Headers {
-  const { commands = true, literal = false } = options
+  const { commands = true, literal = false, cwd } = options
   if (literal) return new Headers(values)
   const selected = Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) =>
     commands || !value.startsWith("!") || value.startsWith("!!")))
@@ -23,7 +28,7 @@ export function resolveOAuthHeaders(values: Record<string, string> | undefined, 
   }
   try {
     const resolved = commands
-      ? resolveCommandSecretsRecord(selected, () => "OAuth HTTP header")
+      ? resolveCommandSecretsRecord(selected, () => "OAuth HTTP header", cwd)
       : interpolateEnvRecord(selected)
     if (Object.values(resolved ?? {}).some(value => !value.trim())) {
       throw new Error("empty header")
@@ -96,7 +101,7 @@ export function createOAuthFetch(
 }
 
 /** Cache success or failure only in the owning auth leg/connection, never in storage. */
-export function oauthHeaderResolver(values: Record<string, string> | undefined, options: Pick<OAuthHeaderOptions, "literal"> = {}): () => Headers {
+export function oauthHeaderResolver(values: Record<string, string> | undefined, options: Pick<OAuthHeaderOptions, "literal" | "cwd"> = {}): () => Headers {
   const snapshot = values ? { ...values } : undefined
   let result: { headers: Headers } | { error: unknown } | undefined
   return () => {

@@ -162,7 +162,7 @@ function resolvedCommand(config) {
         timeoutMs,
     };
 }
-async function invokeRequestHeadersCommand(config, envelope, signal) {
+async function invokeRequestHeadersCommand(config, envelope, cwd, signal) {
     const resolved = resolvedCommand(config);
     if (USE_PROCESS_GROUP)
         assertPosixProcessDiscoveryAvailable();
@@ -175,6 +175,7 @@ async function invokeRequestHeadersCommand(config, envelope, signal) {
             stdio: ["pipe", "pipe", "ignore"],
             windowsHide: true,
             detached: USE_PROCESS_GROUP,
+            ...(cwd !== undefined ? { cwd } : {}),
         });
         const trackedPosixDescendantPids = new Set();
         let trackingError;
@@ -275,8 +276,11 @@ async function invokeRequestHeadersCommand(config, envelope, signal) {
         child.stdin.end(JSON.stringify(envelope));
     });
 }
-/** Wrap fetch so a trusted command can derive headers from the exact request. */
-export function createRequestHeadersCommandFetch(config, delegate = globalThis.fetch) {
+/**
+ * Wrap fetch so a trusted command can derive headers from the exact request.
+ * The command runs in `cwd`, the Pi session directory.
+ */
+export function createRequestHeadersCommandFetch(config, delegate = globalThis.fetch, cwd) {
     // Validate static configuration before the first request.
     resolvedCommand(config);
     return async (input, init) => {
@@ -290,7 +294,7 @@ export function createRequestHeadersCommandFetch(config, delegate = globalThis.f
             method: request.method.toUpperCase(),
             url: request.url,
             bodyBase64: body.toString("base64"),
-        }, signal);
+        }, cwd, signal);
         const headers = new Headers(request.headers);
         derived.forEach((value, name) => headers.set(name, value));
         return delegate(new URL(request.url), {

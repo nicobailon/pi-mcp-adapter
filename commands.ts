@@ -483,6 +483,7 @@ export async function authenticateServer(
     const authStorageOptions = getAuthStorageOptions(config.settings?.oauthDir, cwd, config.settings?.oauthCredentialStore);
     const status = await authenticate(serverName, serverUrl, definition, {
       ...(Object.keys(authStorageOptions).length > 0 ? { authStorageOptions } : {}),
+      cwd,
       onAuthorizationUrl: () => {},
       openAuthorizationUrl: openBrowser,
       onAuthorizationInput: async (authorizationUrl, inputSignal) => {

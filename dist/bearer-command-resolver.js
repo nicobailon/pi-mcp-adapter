@@ -12,7 +12,7 @@ function resolveDefaultTtlMs() {
 function abortReason(signal) {
     return signal.reason ?? new DOMException("The operation was aborted", "AbortError");
 }
-function runCommand(command, context, signal) {
+function runCommand(command, context, cwd, signal) {
     return new Promise((resolve, reject) => {
         let output = Buffer.alloc(0);
         let settled = false;
@@ -21,6 +21,7 @@ function runCommand(command, context, signal) {
             stdio: ["ignore", "pipe", "ignore"],
             windowsHide: true,
             detached: USE_PROCESS_GROUP,
+            ...(cwd !== undefined ? { cwd } : {}),
         };
         const bash = getWindowsCommandBash();
         const child = bash === undefined
@@ -122,13 +123,16 @@ export class BearerCommandResolver {
     #command;
     #context;
     #ttlMs;
+    #cwd;
     #cached;
     #failure;
     #inflight;
-    constructor(command, context, ttlMs = resolveDefaultTtlMs()) {
+    /** `cwd` is the Pi session directory the command runs in. */
+    constructor(command, context, ttlMs = resolveDefaultTtlMs(), cwd) {
         this.#command = command;
         this.#context = context;
         this.#ttlMs = ttlMs;
+        this.#cwd = cwd;
     }
     resolve(signal) {
         if (signal?.aborted)
@@ -146,7 +150,7 @@ export class BearerCommandResolver {
         if (inflight === undefined) {
             const controller = new AbortController();
             let current;
-            const promise = runCommand(this.#command, this.#context, controller.signal)
+            const promise = runCommand(this.#command, this.#context, this.#cwd, controller.signal)
                 .then(token => {
                 this.#cached = { token, expiresAt: Date.now() + this.#ttlMs };
                 this.#failure = undefined;
