@@ -1,6 +1,6 @@
 import { isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
-import { createCachedToolSelectorCandidateIndex, isServerCacheValid, parseDirectToolSelectors, type MetadataCache } from "./metadata-cache.ts";
+import { createCachedToolSelectorCandidateIndex, isServerCacheUsableForProxy, isServerCacheValid, parseDirectToolSelectors, type MetadataCache } from "./metadata-cache.ts";
 import {
   formatServerNamespace,
   formatToolName,
@@ -105,8 +105,10 @@ function hasNamespaceProxy(
   if (isMcpServerDirectlyRegistered(definition, config.settings, serverName, envOverride)) return false;
   const toolName = namespaceProxyName(serverName);
   if (collidingNamespaceNames.has(toolName) || existingDirectNames.has(toolName)) return false;
-  const entry = resolveValidCache(definition, cache, serverName);
-  return !!entry && hasCallableCachedTargets(entry, definition);
+  // Registering a proxy for a private or zero-TTL listing keeps resumed
+  // transcripts resolvable, so references must agree with the registration.
+  const entry = cache?.servers[serverName];
+  return !!entry && isServerCacheUsableForProxy(entry, definition) && hasCallableCachedTargets(entry, definition);
 }
 
 function resolveValidCache(definition: ServerEntry | undefined, cache: MetadataCache | null, serverName: string): ServerCacheEntry | undefined {

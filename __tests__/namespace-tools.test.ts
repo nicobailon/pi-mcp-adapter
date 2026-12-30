@@ -234,6 +234,40 @@ describe("syncNamespaceProxyTools", () => {
     expect(registered.has("mcp__context_mode")).toBe(false);
   });
 
+  it.each([
+    ["a private cacheScope", { cacheScope: "private" as const }],
+    ["a zero TTL", { ttlMs: 0 }],
+  ])("registers a namespace proxy for a listing that is not valid across sessions (%s)", async (_label, sessionOnly) => {
+    const { syncNamespaceProxyTools } = await importSync();
+    const { pi, registered } = makePi();
+    const definition = { command: "context-mode" };
+
+    syncNamespaceProxyTools({
+      config: { mcpServers: { "context-mode": definition } },
+      cache: {
+        version: 1,
+        servers: {
+          "context-mode": {
+            tools: [{ name: "ctx_execute" }],
+            resources: [],
+            configHash: computeServerHash(definition),
+            cachedAt: Date.now() - 86_400_000,
+            ...sessionOnly,
+          },
+        },
+      },
+      envOverride: null,
+      existingDirectNames: new Set(),
+      existingNamespaceNames: new Set(),
+      pi,
+      getState: () => null,
+      getInitPromise: () => null,
+      getPiTools: () => [],
+    });
+
+    expect(registered.has("mcp__context_mode")).toBe(true);
+  });
+
   it("skips servers that are forced direct by MCP_DIRECT_TOOLS env override", async () => {
     const { syncNamespaceProxyTools } = await importSync();
     const { pi, registered } = makePi();
