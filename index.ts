@@ -108,6 +108,32 @@ function hasEnabledServerWithoutValidMetadata(
   });
 }
 
+/**
+ * MCP `initialize` instructions of enabled servers as one prompt section.
+ * Servers publish rules there ("log in before the first tool call") that the
+ * model cannot infer from tool descriptions alone.
+ */
+function formatServerInstructionsSection(
+  config: McpConfig,
+  instructions: ReadonlyMap<string, string> | undefined,
+): string | undefined {
+  if (!instructions || instructions.size === 0) return undefined;
+  const parts: string[] = [];
+  for (const [name, definition] of Object.entries(config.mcpServers)) {
+    if (isServerDisabled(definition)) continue;
+    const text = instructions.get(name)?.trim();
+    if (text) parts.push(`## ${name}\n\n${text}`);
+  }
+  if (parts.length === 0) return undefined;
+  return [
+    "# MCP server instructions",
+    "",
+    "Instructions published by the enabled MCP servers. Follow them alongside the rest of these instructions.",
+    "",
+    parts.join("\n\n"),
+  ].join("\n");
+}
+
 /** An enabled Executor whose valid cached listing has no app catalog yet: its startup connect pages one. */
 function hasExecutorWithoutCatalog(config: McpConfig, cache: MetadataCache | null): boolean {
   return Object.entries(config.mcpServers).some(([serverName, definition]) => {
@@ -1835,7 +1861,16 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
   });
 
   // Other extensions can reactivate registered tools after session_start.
-  pi.on("before_agent_start", holdLazyToolsInactive);
+  pi.on("before_agent_start", (event) => {
+    holdLazyToolsInactive();
+    // Servers put rules the model must see before choosing a tool in their
+    // `initialize` instructions; append them to this turn's system prompt.
+    const currentState = state;
+    if (!currentState) return;
+    const section = formatServerInstructionsSection(currentState.config, currentState.serverInstructions);
+    if (!section) return;
+    return { systemPrompt: `${event?.systemPrompt ?? ""}\n\n${section}` };
+  });
 
   pi.on("session_tree", (_event, ctx) => {
     const currentState = state;
