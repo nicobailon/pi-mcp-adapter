@@ -108,6 +108,11 @@ function hasEnabledServerWithoutValidMetadata(
   });
 }
 
+/** Any configured or runtime-registered server that is not disabled. */
+function hasEnabledServers(config: McpConfig): boolean {
+  return Object.values(config.mcpServers).some((definition) => !isServerDisabled(definition));
+}
+
 /** An enabled Executor whose valid cached listing has no app catalog yet: its startup connect pages one. */
 function hasExecutorWithoutCatalog(config: McpConfig, cache: MetadataCache | null): boolean {
   return Object.entries(config.mcpServers).some(([serverName, definition]) => {
@@ -3047,12 +3052,18 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
     // proxy call) is their only activation entry point, so dropping it strands them: every tool held, nothing
     // able to activate one. Keep it whenever any spec depends on it.
     const hasSearchModeSpecs = directSpecs.some((spec) => spec.lazy === true);
-    const shouldRegisterProxyTool =
-      config.settings?.disableProxyTool !== true
-      || directSpecs.length === 0
-      || hasSearchModeSpecs
-      || missingConfiguredDirectToolServers.length > 0
-      || hasEnabledServerWithoutValidMetadata(config, cache, directSpecs);
+    // With no enabled server the gateway is an advertisement for nothing
+    // (~833 tokens of name, description and parameters). `deferGatewayWhenEmpty`
+    // opts into holding it back until the first server appears; `/mcp-adapter`
+    // setup commands stay available either way. Default false keeps first-run
+    // setup, where the gateway is the documented starting point.
+    const gatewayEnabled = hasEnabledServers(config) || config.settings?.deferGatewayWhenEmpty !== true;
+    const shouldRegisterProxyTool = gatewayEnabled
+      && (config.settings?.disableProxyTool !== true
+        || directSpecs.length === 0
+        || hasSearchModeSpecs
+        || missingConfiguredDirectToolServers.length > 0
+        || hasEnabledServerWithoutValidMetadata(config, cache, directSpecs));
 
     if (shouldRegisterProxyTool) {
       const description = buildProxyDescription(config);

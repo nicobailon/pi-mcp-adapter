@@ -2380,6 +2380,37 @@ describe("mcpAdapter session lifecycle", () => {
     expect(api.registerTool).not.toHaveBeenCalledWith(expect.objectContaining({ name: "mcp" }));
   });
 
+  it("keeps the proxy tool in an empty config by default", async () => {
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: {} });
+    const { api } = await loadAdapter();
+    expect(registeredTool(api, "mcp")).toBeDefined();
+  });
+
+  it("defers the proxy tool in an empty config when deferGatewayWhenEmpty is set", async () => {
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: {}, settings: { deferGatewayWhenEmpty: true } });
+    const empty = await loadAdapter();
+    expect(empty.api.registerTool).not.toHaveBeenCalledWith(expect.objectContaining({ name: "mcp" }));
+
+    // The first enabled server restores normal exposure.
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: { demo: { command: "demo" } }, settings: { deferGatewayWhenEmpty: true } });
+    const withServer = await loadAdapter();
+    expect(registeredTool(withServer.api, "mcp")).toBeDefined();
+
+    // So does the switch itself, once it is turned off.
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: {}, settings: { deferGatewayWhenEmpty: false } });
+    const switchOff = await loadAdapter();
+    expect(registeredTool(switchOff.api, "mcp")).toBeDefined();
+  });
+
+  it("defers the proxy tool when deferGatewayWhenEmpty is set and every configured server is disabled", async () => {
+    mocks.loadMcpConfig.mockReturnValue({
+      mcpServers: { demo: { command: "demo", disabled: true } },
+      settings: { deferGatewayWhenEmpty: true },
+    });
+    const { api } = await loadAdapter();
+    expect(api.registerTool).not.toHaveBeenCalledWith(expect.objectContaining({ name: "mcp" }));
+  });
+
   it("registers proxy args as string or object without patternProperties", async () => {
     const { api } = await loadAdapter();
 

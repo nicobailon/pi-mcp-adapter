@@ -316,6 +316,28 @@ describe("runtime MCP server registration", () => {
     });
   });
 
+  it("restores the deferred gateway when a runtime server is registered", async () => {
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: {}, settings: { deferGatewayWhenEmpty: true } });
+    const state = createState();
+    state.config = { mcpServers: {}, settings: { deferGatewayWhenEmpty: true } };
+    mocks.initializeMcp.mockResolvedValue(state);
+    const { default: mcpAdapter, registerMcpServer } = await import("../index.ts");
+    const { api, handlers } = createPi();
+    mcpAdapter(api);
+    await handlers.get("session_start")?.({}, {});
+    await settle();
+
+    expect(api.registerTool.mock.calls.some((call: any[]) => call[0].name === "mcp")).toBe(false);
+
+    const registration = registerMcpServer({ pi: api, name: "late", definition: { url: "https://late.test/mcp" } });
+    await settle();
+    expect(api.registerTool.mock.calls.some((call: any[]) => call[0].name === "mcp")).toBe(true);
+
+    await registration.dispose();
+    await settle();
+    expect(api.unregisterTool).toHaveBeenCalledWith("mcp");
+  });
+
   it("returns an isolated snapshot with the original direct-tool definition", async () => {
     const state = createState();
     mocks.initializeMcp.mockResolvedValue(state);

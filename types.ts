@@ -690,6 +690,13 @@ export interface McpSettings {
   /** Default approval gate for matching tools/resources; per-server settings override it. */
   approveTools?: boolean | "destructive" | string[];
   disableProxyTool?: boolean;
+  /**
+   * Defer the `mcp` gateway tool while the effective enabled server set is
+   * empty, instead of advertising a tool that only describes itself. Defaults
+   * to false, so first-run setup keeps the gateway. `/mcp-adapter` commands
+   * work either way, and the first enabled server restores normal exposure.
+   */
+  deferGatewayWhenEmpty?: boolean;
   /** Freeze direct-tool registration after the initial sync. Automatic metadata updates
    * and explicit reconnects won't rebuild the system prompt, preserving the
    * prompt-cache prefix. Proxy/search/cache metadata still refreshes. Default: false. */
