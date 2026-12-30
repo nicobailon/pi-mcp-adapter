@@ -1239,6 +1239,7 @@ export class McpServerManager {
           name,
           isBuiltInAgentPlugin(definition, "env") || definition.literalEnv === true,
           definition.inheritEnv !== false,
+          cwd,
         ),
         ...(cwd !== undefined ? { cwd } : {}),
         stderr: definition.debug ? "inherit" : "pipe",
@@ -1705,6 +1706,7 @@ export class McpServerManager {
       headers = resolveCommandSecretsRecord(
         definition.headers,
         key => `MCP server "${serverName}" HTTP header "${key}"`,
+        this.defaultCwd,
       ) ?? {};
     }
 
@@ -1720,6 +1722,8 @@ export class McpServerManager {
         bearerCommandResolver = new BearerCommandResolver(
           commandBearer,
           `MCP server "${serverName}" HTTP bearer token`,
+          undefined,
+          this.defaultCwd,
         );
         // Eager resolve so a broken command surfaces at connect time, not at
         // the first tool call.
@@ -1765,6 +1769,7 @@ export class McpServerManager {
         this.oauthRuntime?.signal,
         undefined,
         oauthAuthority,
+        this.defaultCwd,
       );
       provider.setAuthFetch(createOAuthFetch(serverUrl, () => serviceHeaders,
         combineAbortSignals(this.oauthRuntime?.signal, signal), caFetch ? { delegate: caFetch.fetch } : {}));
@@ -1795,7 +1800,7 @@ export class McpServerManager {
       : { status: "disabled" };
 
     const commandFetch = definition.requestHeadersCommand
-      ? createRequestHeadersCommandFetch(definition.requestHeadersCommand, caFetch?.fetch)
+      ? createRequestHeadersCommandFetch(definition.requestHeadersCommand, caFetch?.fetch, this.defaultCwd)
       : caFetch?.fetch;
     // requestHeadersCommand stays last in the header chain.
     const bearerFetch = bearerCommandResolver
@@ -2256,6 +2261,7 @@ function resolveEnv(
   serverName: string,
   literalEnv = false,
   inheritEnv = true,
+  cwd?: string,
 ): Record<string, string> {
   const resolved: Record<string, string> = {};
   if (inheritEnv) {
@@ -2268,6 +2274,7 @@ function resolveEnv(
   const overrides = resolveCommandSecretsRecord(
     env,
     key => `MCP server "${serverName}" stdio env "${key}"`,
+    cwd,
   );
   return overrides ? { ...resolved, ...overrides } : resolved;
 }

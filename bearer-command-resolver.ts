@@ -16,7 +16,7 @@ function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException("The operation was aborted", "AbortError");
 }
 
-function runCommand(command: string, context: string, signal: AbortSignal): Promise<string> {
+function runCommand(command: string, context: string, signal: AbortSignal, cwd: string | undefined): Promise<string> {
   return new Promise((resolve, reject) => {
     let output = Buffer.alloc(0);
     let settled = false;
@@ -25,6 +25,7 @@ function runCommand(command: string, context: string, signal: AbortSignal): Prom
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
       detached: USE_PROCESS_GROUP,
+      ...(cwd !== undefined ? { cwd } : {}),
     };
     const bash = getWindowsCommandBash();
     const child = bash === undefined
@@ -122,14 +123,16 @@ export class BearerCommandResolver {
   readonly #command: string;
   readonly #context: string;
   readonly #ttlMs: number;
+  readonly #cwd: string | undefined;
   #cached: { token: string; expiresAt: number } | undefined;
   #failure: { error: unknown; retryAt: number } | undefined;
   #inflight: Inflight | undefined;
 
-  constructor(command: string, context: string, ttlMs: number = resolveDefaultTtlMs()) {
+  constructor(command: string, context: string, ttlMs: number = resolveDefaultTtlMs(), cwd?: string) {
     this.#command = command;
     this.#context = context;
     this.#ttlMs = ttlMs;
+    this.#cwd = cwd;
   }
 
   resolve(signal?: AbortSignal): Promise<string> {
@@ -148,7 +151,7 @@ export class BearerCommandResolver {
     if (inflight === undefined) {
       const controller = new AbortController();
       let current: Inflight;
-      const promise = runCommand(this.#command, this.#context, controller.signal)
+      const promise = runCommand(this.#command, this.#context, controller.signal, this.#cwd)
         .then(token => {
           this.#cached = { token, expiresAt: Date.now() + this.#ttlMs };
           this.#failure = undefined;

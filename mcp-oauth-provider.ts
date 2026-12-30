@@ -280,6 +280,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
     private runtimeSignal?: AbortSignal,
     initialState?: string,
     authority?: OAuthAuthority,
+    /** Session directory for `!command` config values such as `oauth.clientSecret`. */
+    private commandCwd?: string,
   ) {
     this.assertAuthority = authority ?? captureOAuthAuthority(serverName)
     this.assertAuthority()
@@ -422,6 +424,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
         ? resolveCommandSecret(
           this.config.clientSecret,
           `MCP server "${this.serverName}" OAuth clientSecret`,
+          this.commandCwd,
         )
         : this.config.clientSecret
       return {

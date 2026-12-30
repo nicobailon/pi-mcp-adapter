@@ -188,6 +188,7 @@ async function invokeRequestHeadersCommand(
   config: HttpRequestHeadersCommand,
   envelope: HttpRequestCommandEnvelope,
   signal: AbortSignal,
+  cwd?: string,
 ): Promise<Headers> {
   const resolved = resolvedCommand(config);
   if (USE_PROCESS_GROUP) assertPosixProcessDiscoveryAvailable();
@@ -200,6 +201,7 @@ async function invokeRequestHeadersCommand(
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
       detached: USE_PROCESS_GROUP,
+      ...(cwd !== undefined ? { cwd } : {}),
     });
 
     const trackedPosixDescendantPids = new Set<number>();
@@ -298,6 +300,7 @@ async function invokeRequestHeadersCommand(
 export function createRequestHeadersCommandFetch(
   config: HttpRequestHeadersCommand,
   delegate: FetchLike = globalThis.fetch,
+  cwd?: string,
 ) {
   // Validate static configuration before the first request.
   resolvedCommand(config);
@@ -312,7 +315,7 @@ export function createRequestHeadersCommandFetch(
       method: request.method.toUpperCase(),
       url: request.url,
       bodyBase64: body.toString("base64"),
-    }, signal);
+    }, signal, cwd);
     const headers = new Headers(request.headers);
     derived.forEach((value, name) => headers.set(name, value));
     return delegate(new URL(request.url), {

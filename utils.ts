@@ -241,11 +241,15 @@ export function getWindowsCommandBash(): string | undefined {
   return windowsCommandBash ?? undefined;
 }
 
-/** Resolve a secret value, executing only a single leading `!` command marker. */
-export function resolveCommandSecret(value: string, context: string): string;
-export function resolveCommandSecret(value: undefined, context: string): undefined;
-export function resolveCommandSecret(value: string | undefined, context: string): string | undefined;
-export function resolveCommandSecret(value: string | undefined, context: string): string | undefined {
+/**
+ * Resolve a secret value, executing only a single leading `!` command marker.
+ * `cwd` is the session directory: the command must see the project the server
+ * belongs to, not the directory the Pi process happens to belong to.
+ */
+export function resolveCommandSecret(value: string, context: string, cwd?: string): string;
+export function resolveCommandSecret(value: undefined, context: string, cwd?: string): undefined;
+export function resolveCommandSecret(value: string | undefined, context: string, cwd?: string): string | undefined;
+export function resolveCommandSecret(value: string | undefined, context: string, cwd?: string): string | undefined {
   if (value === undefined) return undefined;
   if (value.startsWith("!!")) return interpolateEnvVars(value.slice(1));
   if (!value.startsWith("!")) return interpolateEnvVars(value);
@@ -256,6 +260,7 @@ export function resolveCommandSecret(value: string | undefined, context: string)
     maxBuffer: COMMAND_SECRET_MAX_OUTPUT_BYTES,
     stdio: ["ignore", "pipe", "ignore"],
     windowsHide: true,
+    ...(cwd !== undefined ? { cwd } : {}),
   };
   const bash = getWindowsCommandBash();
   const result = bash === undefined
@@ -283,12 +288,13 @@ export function resolveCommandSecret(value: string | undefined, context: string)
 export function resolveCommandSecretsRecord(
   values: Record<string, string> | undefined,
   context: (key: string) => string,
+  cwd?: string,
 ): Record<string, string> | undefined {
   if (!values) return undefined;
 
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [
     key,
-    resolveCommandSecret(value, context(key)),
+    resolveCommandSecret(value, context(key), cwd),
   ]));
 }
 
