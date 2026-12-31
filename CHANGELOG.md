@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The adapter now needs Node.js 22.13 or newer, up from 20. Every Pi release the adapter supports already needs Node.js 22.19, so Pi users don't need to do anything. The adapter now uses version 8 of `cross-spawn`, the library it runs `npm` with to find and cache `npx` servers. Projects that force `cross-spawn` 8 with a package manager override no longer break the adapter, though the MCP SDK the adapter uses still asks for version 7. Thanks to [@esafak](https://github.com/esafak) for [#1000](https://github.com/nicobailon/pi-mcp-adapter/issues/1000).
 - The npm package is about half the size: it no longer ships the README's 1.1 MB banner image, which the README still loads from GitHub. Thanks to [@JaviCKP](https://github.com/JaviCKP) for [#1007](https://github.com/nicobailon/pi-mcp-adapter/pull/1007).
 - With `approveTools` set to a list, `mcp` searches, `describe`, and calls are faster for tools the list doesn't name. The adapter used to rebuild the names of every tool on every server to check each result for approval; it now does that only when a selector matches one of the tool's older names. A search over 1,000 tools across 20 servers went from about 150 ms to 6 ms, with the same output. Thanks to [@DuanZGit](https://github.com/DuanZGit) for [#999](https://github.com/nicobailon/pi-mcp-adapter/pull/999).
 
