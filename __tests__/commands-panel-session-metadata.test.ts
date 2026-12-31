@@ -54,7 +54,7 @@ describe("MCP panel", () => {
 
   it("shows the skills this session knows, as mcp({ server }) does, without connecting", async () => {
     process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-mcp-panel-agent-"));
-    const skills = (name: string, more: { ttlMs?: number; cacheScope?: "private" }) => ({ skills: { listed: [{ uri: `skill://${name}/SKILL.md`, name, description: "Does it" }], ...more } });
+    const skills = (name: string, more: { expiresAt?: number; cacheScope?: "private" }) => ({ listed: [{ uri: `skill://${name}/SKILL.md`, name, description: "Does it" }], ...more });
     let rendered = "";
     const ui = { notify: vi.fn(), custom: vi.fn((factory: any) => {
       const panel = factory({ requestRender() {} }, undefined, undefined, () => {});
@@ -70,8 +70,8 @@ describe("MCP panel", () => {
       failureTracker: new Map(),
       failureMessages: new Map(),
       skillListings: new Map([
-        ["expired", { ...skills("old", { ttlMs: 1 }), cachedAt: Date.now() - 1000 }],
-        ["github", { ...skills("review", { cacheScope: "private" }), cachedAt: Date.now() }],
+        ["expired", skills("old", { expiresAt: Date.now() - 1 })],
+        ["github", skills("review", { cacheScope: "private" })],
       ]),
     } as any;
 

@@ -394,7 +394,6 @@ class McpPanelView implements Component {
     return `${prefix} ${toggleIcon} ${name}${importLabel}  ${toolInfo}${statusLabel}`;
   }
 
-  // As many names as fit before the load command; a name two skills share is shown once with how many share it.
   private renderSkillsRow(serverName: string, listing: SkillListing, innerWidth: number): string {
     const named = new Map<string, number>();
     for (const { name } of listing.skills) named.set(name, (named.get(name) ?? 0) + 1);
