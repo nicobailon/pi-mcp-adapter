@@ -20,10 +20,10 @@ export function tagged(tag: "mcp-skill" | "mcp-skill-file" | "mcp-skills", conte
   return `${content.replace(/<\s*\/\s*mcp-skill/gi, "<\\/mcp-skill")}\n</${tag}>`;
 }
 
-/** One line per skill. A name two skills share is shown with each URI, the only thing that tells them apart. */
-export function skillLines(skills: ReadonlyArray<{ uri: string; name: string; description: string }>): string[] {
+/** One line per skill. A name two skills of `listing` share is shown with each URI, the only thing that tells them apart. */
+export function skillLines(skills: ReadonlyArray<{ uri: string; name: string; description: string }>, listing = skills): string[] {
   const named = new Map<string, number>();
-  for (const { name } of skills) named.set(name, (named.get(name) ?? 0) + 1);
+  for (const { name } of listing) named.set(name, (named.get(name) ?? 0) + 1);
   return skills.map(({ uri, name, description }) => `- ${oneLine(name)}${named.get(name)! > 1 ? ` (${oneLine(uri)})` : ""}: ${oneLine(description)}`);
 }
 
