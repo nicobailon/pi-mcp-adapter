@@ -20,7 +20,9 @@ export declare function setOAuthCallbackPath(path: string): void;
 export interface McpOAuthConfig {
     grantType?: "authorization_code" | "client_credentials";
     clientId?: string;
-    clientSecret?: string;
+    clientSecret?: string | {
+        expression: string;
+    };
     clientMetadataUrl?: string;
     scope?: string;
     authorizationParams?: Record<string, string>;
