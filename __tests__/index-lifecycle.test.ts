@@ -1092,7 +1092,7 @@ describe("mcpAdapter session lifecycle", () => {
     const ownerStoppedAtHandOff: boolean[] = [];
     mocks.initializeMcp.mockImplementation((_pi: unknown, _ctx: unknown, owner: { signal: AbortSignal }) => {
       ownerSignal = owner.signal;
-      state.backgroundTasks = new BackgroundTaskRegistry({ decrementInFlight: vi.fn(), touch: vi.fn() }, vi.fn(), owner.signal, undefined, vi.fn());
+      state.backgroundTasks = new BackgroundTaskRegistry({ touch: vi.fn() }, vi.fn(), owner.signal, undefined, vi.fn());
       const handOff = state.backgroundTasks.handOffForShutdown.bind(state.backgroundTasks);
       state.backgroundTasks.handOffForShutdown = () => {
         ownerStoppedAtHandOff.push(ownerSignal.aborted);
@@ -1117,7 +1117,7 @@ describe("mcpAdapter session lifecycle", () => {
     mocks.initializeMcp.mockImplementation((_pi: unknown, _ctx: unknown, owner: { signal: AbortSignal }) => {
       ownerSignal = owner.signal;
       state.backgroundTasks = new BackgroundTaskRegistry(
-        { decrementInFlight: vi.fn(), touch: vi.fn() },
+        { touch: vi.fn() },
         vi.fn(),
         owner.signal,
         undefined,
@@ -1135,7 +1135,7 @@ describe("mcpAdapter session lifecycle", () => {
       handoff: async (persist: (reference: unknown) => void) => persist({ generation: "v2", taskId: "t-1" }),
       result: async () => ({ status: "failed" }),
     };
-    void state.backgroundTasks.start({ server: "demo", tool: "build", taskId: "t-1", execution, render: vi.fn(), guard: vi.fn() });
+    void state.backgroundTasks.start({ server: "demo", tool: "build", taskId: "t-1", execution, release: vi.fn(), render: vi.fn(), guard: vi.fn() });
 
     await handlers.get("session_shutdown")?.();
 

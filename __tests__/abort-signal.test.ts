@@ -14,8 +14,7 @@ function connectedState(client: Record<string, unknown>) {
     manager: {
       getConnection: vi.fn(() => ({ status: "connected", client, tools: [], resources: [] })),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => vi.fn()),
       close: vi.fn(async () => undefined),
       getRequestOptions: vi.fn((_server: string, signal?: AbortSignal) => signal ? { signal } : undefined),
     },
@@ -73,7 +72,8 @@ describe("AbortSignal propagation", () => {
       { name: "slow", arguments: {}, _meta: { "pi-mcp-adapter/toolCallId": "call-1" } },
       { signal: controller.signal, onprogress: expect.any(Function), resetTimeoutOnProgress: true },
     );
-    expect(state.manager.decrementInFlight).toHaveBeenCalledWith("demo");
+    expect(state.manager.startInFlight).toHaveBeenCalledWith("demo");
+    expect(state.manager.startInFlight.mock.results[0]!.value).toHaveBeenCalledTimes(1);
   });
 
   it("prefers an exact proxy tool name over an earlier normalized match", async () => {
@@ -93,8 +93,7 @@ describe("AbortSignal propagation", () => {
           client: server === "my_server" ? { callTool: underscoreCallTool } : { callTool: hyphenCallTool },
         })),
         touch: vi.fn(),
-        incrementInFlight: vi.fn(),
-        decrementInFlight: vi.fn(),
+        startInFlight: vi.fn(() => vi.fn()),
         getRequestOptions: vi.fn(() => undefined),
       },
       toolMetadata: new Map([
@@ -126,7 +125,8 @@ describe("AbortSignal propagation", () => {
     expect(result.content[0].text).toContain("Failed to call tool: user cancelled");
     expect(result.details.error).toBe("aborted");
     expect(callTool).toHaveBeenCalledWith({ name: "slow", arguments: {}, _meta: undefined }, { signal: controller.signal, onprogress: expect.any(Function), resetTimeoutOnProgress: true });
-    expect(state.manager.decrementInFlight).toHaveBeenCalledWith("demo");
+    expect(state.manager.startInFlight).toHaveBeenCalledWith("demo");
+    expect(state.manager.startInFlight.mock.results[0]!.value).toHaveBeenCalledTimes(1);
   });
 
   it("proxy connect passes AbortSignal to manager.connect and does not record aborts as server failures", async () => {

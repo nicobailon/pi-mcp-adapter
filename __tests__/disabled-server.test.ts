@@ -135,8 +135,7 @@ describe("disabled MCP servers", () => {
     await expect(manager.connect("disabled", { command: "node", disabled: true })).rejects.toThrow("disabled");
     const handler = new UiResourceHandler({
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getConnection: vi.fn(),
     } as any, { mcpServers: { disabled: { url: "https://example.test", disabled: true } } });
     await expect(handler.readUiResource("disabled", "ui://example")).rejects.toThrow("disabled");

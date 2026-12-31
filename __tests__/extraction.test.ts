@@ -74,7 +74,7 @@ function createState(content: unknown[], options: { isError?: boolean; allowed?:
     toolMetadata: new Map([["demo", [{ name: "demo_get", originalName: "get", description: "Get" }]]]),
     resourceCounts: new Map(), promptMetadata: new Map(), promptMetadataLive: new Set(), serverInstructions: new Map(),
     approvedToolCalls: new Map(), approvalEvents: { emit: vi.fn() },
-    manager: { getConnection: () => connection, getRequestOptions: () => undefined, touch: vi.fn(), incrementInFlight: vi.fn(), decrementInFlight: vi.fn() },
+    manager: { getConnection: () => connection, getRequestOptions: () => undefined, touch: vi.fn(), startInFlight: vi.fn(() => () => {}) },
     failureTracker: new Map(), failureMessages: new Map(),
     ...(options.owner ? { owner: { signal: options.owner } } : {}),
   } as unknown as McpExtensionState;

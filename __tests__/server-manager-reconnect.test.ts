@@ -468,13 +468,19 @@ describe("McpServerManager.reconnect", () => {
     const manager = new McpServerManager();
 
     const stale = await manager.connect("remote", def);
-    stale.inFlight = 2;
+    const releaseFirst = manager.startInFlight("remote");
+    const releaseSecond = manager.startInFlight("remote");
 
     const fresh = await manager.reconnect("remote", def, stale);
 
     expect(fresh).not.toBe(stale);
     expect(fresh.inFlight).toBe(2);
     expect(manager.getConnection("remote")).toBe(fresh);
+    releaseFirst();
+    releaseFirst();
+    expect(fresh.inFlight).toBe(1);
+    releaseSecond();
+    expect(fresh.inFlight).toBe(0);
   });
 
   it("hands work over before disposing a replaced connection, and never on an explicit close", async () => {

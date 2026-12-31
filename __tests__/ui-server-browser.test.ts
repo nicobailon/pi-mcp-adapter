@@ -109,8 +109,7 @@ describe("UiServer browser CSP", () => {
       const manager = {
         getConnection: () => undefined,
         touch: () => undefined,
-        incrementInFlight: () => undefined,
-        decrementInFlight: () => undefined,
+        startInFlight: () => () => undefined,
       } as unknown as McpServerManager;
       const consentManager = {
         requiresPrompt: () => false,

@@ -32,8 +32,7 @@ function makeState(callToolResult: unknown, toolName = "tool", server: Record<st
     manager: {
       getConnection: vi.fn(() => connection),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     },
     failureTracker: new Map(),
     ui: undefined,
