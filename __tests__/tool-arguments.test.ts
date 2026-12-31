@@ -30,8 +30,10 @@ describe("projectToolSchema", () => {
     for (const schema of [conditional, referenced, dependent, enumerated, nestedConst]) {
       expect(projectToolSchema(schema, binding)).toMatchObject({ schema, keys: [], refused: expect.stringContaining("cloudId") });
     }
-    const counted = { ...jiraIssue, allOf: [{ minProperties: 2 }] };
-    expect(projectToolSchema(counted, binding)).toMatchObject({ schema: counted, keys: [], refused: expect.stringContaining("number of arguments") });
+    for (const limit of [{ minProperties: 2 }, { not: { additionalProperties: false } }]) {
+      const schema = { ...jiraIssue, allOf: [limit] };
+      expect(projectToolSchema(schema, binding)).toMatchObject({ schema, keys: [], refused: expect.stringContaining("limits which arguments") });
+    }
     expect(projectToolSchema({ type: "object", properties: { query: {} }, allOf: [{ minProperties: 1 }] }, binding)).not.toHaveProperty("refused");
     expect(projectToolSchema({ ...jiraIssue, anyOf: [{ required: ["issueIdOrKey"] }] }, binding).keys).toEqual(["cloudId"]);
   });

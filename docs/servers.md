@@ -87,7 +87,7 @@ It applies only to tools whose input schema declares the argument at its top lev
 
 - String values support `${VAR}` interpolation when the call is made. A call whose variable isn't set is refused with an error that names the server, argument and variable; nothing is sent.
 - Approval prompts and session approvals cover the values that are sent, so changing a value asks again.
-- A tool whose schema also uses the argument in `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`, `not`, a dependency keyword, or an `enum` or `const` of whole argument objects keeps its full schema and gets no value; the adapter warns once per session.
+- A tool whose schema also covers the argument in `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`, `not`, a dependency keyword, or an `enum` or `const` of whole argument objects keeps its full schema and gets no value; the adapter warns once per session.
 - A project config that sets `toolArguments` for a server replaces the whole map, as for `headers` and `env`; one that leaves it out keeps the inherited values. A config that points the server at a different `url` doesn't inherit them.
 
 ### Custom HTTPS trust

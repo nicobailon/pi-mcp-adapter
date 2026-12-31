@@ -4,8 +4,10 @@ import { getMissingEnvVars, interpolateEnvVars } from "./utils.js";
 const SUBSCHEMA_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else"];
 /** Keywords that require or condition on a property by name. */
 const DEPENDENCY_KEYWORDS = ["dependentRequired", "dependentSchemas", "dependencies"];
-/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
-const COMPOSITION_KEYWORDS = [...SUBSCHEMA_KEYWORDS, ...DEPENDENCY_KEYWORDS];
+/** Keywords that can name a property of the object outside the top-level `properties`/`required`. */
+const COMPOSITION_KEYWORDS = [...SUBSCHEMA_KEYWORDS, ...DEPENDENCY_KEYWORDS, "const", "enum"];
+/** Keywords that constrain every property of the object, or their number, without naming any. */
+const UNNAMED_KEYWORDS = ["minProperties", "maxProperties", "additionalProperties", "unevaluatedProperties", "patternProperties", "propertyNames"];
 export function projectToolSchema(inputSchema, toolArguments) {
     const keys = Object.keys(toolArguments ?? {});
     if (keys.length === 0 || !isRecord(inputSchema))
@@ -15,7 +17,8 @@ export function projectToolSchema(inputSchema, toolArguments) {
     // A `$ref` can point at a definition that uses the key, so definitions are checked once one appears.
     const usesRef = "$ref" in inputSchema || containsRef(Object.values(composed));
     const definitions = usesRef ? [inputSchema.$defs, inputSchema.definitions].flatMap((defs) => isRecord(defs) ? Object.values(defs) : []) : [];
-    const conflict = keys.find((key) => schemaUses(composed, key) || definitions.some((definition) => schemaUses(definition, key)));
+    const parts = [composed, ...definitions].flatMap(sameObjectSchemas);
+    const conflict = keys.find((key) => parts.some((part) => namesKey(part, key)));
     if (conflict !== undefined) {
         return { schema: inputSchema, keys: [], refused: `its input schema uses "${conflict}" in a composed or conditional part` };
     }
@@ -24,6 +27,11 @@ export function projectToolSchema(inputSchema, toolArguments) {
     const applicable = keys.filter((key) => Object.hasOwn(properties, key) || required.includes(key));
     if (applicable.length === 0)
         return { schema: inputSchema, keys: [] };
+    // At the top level these hold without the bound keys, once the counts are adjusted below. In a
+    // composed part, taking a key out of the object can turn a match into a mismatch.
+    if (parts.some((part) => UNNAMED_KEYWORDS.some((keyword) => keyword in part && part[keyword] !== true))) {
+        return { schema: inputSchema, keys: [], refused: "a composed or conditional part of its input schema limits which arguments it takes" };
+    }
     const projected = { ...inputSchema };
     if (isRecord(inputSchema.properties)) {
         projected.properties = Object.fromEntries(Object.entries(properties).filter(([key]) => !applicable.includes(key)));
@@ -92,31 +100,24 @@ export function toolArgumentIssues(servers, cache) {
     return issues;
 }
 /**
- * Whether a schema for the tool's argument object declares, requires, or conditions on `key`.
- * Other arguments' own schemas (nested properties, enum values) are not this object's keys, so
- * they are not searched.
+ * A schema for the tool's argument object, and every schema inside it that applies to the same
+ * object. Other arguments' own schemas (nested properties) are not searched.
  */
-function schemaUses(node, key) {
+function sameObjectSchemas(node) {
     if (Array.isArray(node))
-        return node.some((item) => schemaUses(item, key));
+        return node.flatMap(sameObjectSchemas);
     if (!isRecord(node))
-        return false;
-    if (isRecord(node.properties) && Object.hasOwn(node.properties, key))
+        return [];
+    const dependencies = DEPENDENCY_KEYWORDS.flatMap((keyword) => isRecord(node[keyword]) ? Object.values(node[keyword]) : []);
+    return [node, ...[...SUBSCHEMA_KEYWORDS.map((keyword) => node[keyword]), ...dependencies.filter(isRecord)].flatMap(sameObjectSchemas)];
+}
+/** Whether one such schema declares, requires, or conditions on `key`, or fixes whole argument objects that contain it. */
+function namesKey(schema, key) {
+    const objects = [schema.properties, schema.const, ...(Array.isArray(schema.enum) ? schema.enum : []), ...DEPENDENCY_KEYWORDS.map((keyword) => schema[keyword])];
+    if (objects.some((object) => isRecord(object) && Object.hasOwn(object, key)))
         return true;
-    if (Array.isArray(node.required) && node.required.includes(key))
-        return true;
-    for (const keyword of DEPENDENCY_KEYWORDS) {
-        const map = node[keyword];
-        if (!isRecord(map))
-            continue;
-        if (Object.hasOwn(map, key))
-            return true;
-        for (const value of Object.values(map)) {
-            if (Array.isArray(value) ? value.includes(key) : schemaUses(value, key))
-                return true;
-        }
-    }
-    return SUBSCHEMA_KEYWORDS.some((keyword) => schemaUses(node[keyword], key));
+    const lists = [schema.required, ...DEPENDENCY_KEYWORDS.flatMap((keyword) => isRecord(schema[keyword]) ? Object.values(schema[keyword]) : [])];
+    return lists.some((list) => Array.isArray(list) && list.includes(key));
 }
 function containsRef(node) {
     if (Array.isArray(node))
