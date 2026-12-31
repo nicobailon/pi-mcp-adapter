@@ -2629,7 +2629,7 @@ describe("mcpAdapter session lifecycle", () => {
     const result = await proxyTool.execute("call-1", { server: "wiki", action: "stale-key", args: '{"page":"home"}' });
 
     expect(result.content[0].text).toBe(
-      "Unknown action \"stale-key\". Valid actions: 'install', 'ui-messages', 'auth-start', 'auth-complete', or 'save-script'.",
+      "Unknown action \"stale-key\". Valid actions: 'install', 'ui-messages', 'auth-start', 'auth-complete', 'save-script', or 'skill'.",
     );
     expect(result.details).toEqual({ mode: "action", error: "unknown_action", action: "stale-key" });
     expect(mocks.executeList).not.toHaveBeenCalled();

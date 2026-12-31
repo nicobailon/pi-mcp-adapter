@@ -257,6 +257,14 @@ function disabledResult(state: McpExtensionState, mode: string, serverName: stri
   };
 }
 
+/** Why `lazyConnect` left a server unconnected, as the model's result: disabled or blocked, waiting for sign-in, or failing. */
+export function unconnectedServerResult(state: McpExtensionState, mode: string, serverName: string): ProxyToolResult {
+  if (isServerDisabled(state.config.mcpServers[serverName])) return disabledResult(state, mode, serverName);
+  if (state.manager.getConnection(serverName)?.status !== "needs-auth") return serverBackoffResult(state, mode, serverName);
+  const message = getAuthRequiredMessage(state, serverName);
+  return { content: [{ type: "text" as const, text: message }], details: { mode, error: "auth_required", server: serverName, message } };
+}
+
 function notifyBackgroundAuth(state: McpExtensionState, message: string, level: "info" | "warning" | "error"): void {
   try {
     if (state.ui) state.ui.notify(message, level);
