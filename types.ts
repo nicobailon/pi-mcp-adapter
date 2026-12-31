@@ -492,8 +492,8 @@ export interface ServerEntry {
    */
   searchKeywords?: Record<string, string[]>;
   /**
-   * Argument values sent on every call to this server's tools that declare them, keyed by
-   * argument name. The model never sees these properties. String values support `${VAR}`.
+   * Argument values sent on every call to this server's tools whose simple input schema declares
+   * them, keyed by argument name. The model doesn't see those properties. String values support `${VAR}`.
    */
   toolArguments?: Record<string, unknown>;
   // Require interactive approval before calling matching MCP tools/resources.
@@ -784,8 +784,6 @@ export interface ToolMetadata {
   outputSchema?: unknown; // Server schema for structuredContent (stored for describe)
   uiStreamMode?: UiStreamMode;
   annotations?: McpToolAnnotations;
-  /** The server's `toolArguments` keys this tool takes; hidden from `inputSchema`, sent with every call. */
-  boundArguments?: string[];
   /** An Executor app tool: the exact path from Executor's `search`, which its `call` takes. `originalName` is the canonical path. */
   executorPath?: string;
 }
@@ -819,8 +817,6 @@ export interface DirectToolSpec {
   resourceUri?: string;
   uiResourceUri?: string;
   uiStreamMode?: UiStreamMode;
-  /** The server's `toolArguments` keys this tool takes; hidden from `inputSchema`, sent with every call. */
-  boundArguments?: string[];
   /** An Executor app tool: the exact path from Executor's `search`, which its `call` takes. `originalName` is the canonical path. */
   executorPath?: string;
 }

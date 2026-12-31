@@ -1,17 +1,6 @@
 import type { MetadataCache } from "./metadata-cache.ts";
-import { type ServerEntry } from "./types.ts";
-/**
- * One tool's input schema under its server's `toolArguments`. `schema` is what the model sees: the
- * input schema without `keys`, the bound keys this tool declares, so a tool that doesn't take a key
- * isn't sent it. When a bound key is also used by a composed or conditional part of the schema,
- * the projected schema could not accept the call, so the binding is `refused`: the tool keeps its
- * raw schema and binds nothing.
- */
-export interface ToolSchemaProjection {
-    schema: unknown;
-    keys: string[];
-    refused?: string;
-}
+import { type McpTool, type ServerEntry } from "./types.ts";
+type ToolArguments = Record<string, unknown> | undefined;
 export type BoundArguments = {
     ok: true;
     bound: Record<string, unknown>;
@@ -19,21 +8,21 @@ export type BoundArguments = {
     ok: false;
     message: string;
 };
-export declare function projectToolSchema(inputSchema: unknown, toolArguments: Record<string, unknown> | undefined): ToolSchemaProjection;
-/** The `inputSchema` and `boundArguments` fields of a server tool's metadata or direct spec. */
-export declare function projectedSchemaFields(inputSchema: unknown, toolArguments: Record<string, unknown> | undefined): {
-    inputSchema?: unknown;
-    boundArguments?: string[];
-};
+/** The schema the model sees: the input schema without the `toolArguments` keys the tool takes. */
+export declare function hideBoundArguments(inputSchema: unknown, toolArguments: ToolArguments): unknown;
 /**
- * The values a call sends for a tool's bound `keys`, read from the server's config at call time.
- * A value whose environment variable is unset refuses the call: the key is hidden from the model,
- * so an empty string sent in its place could never be corrected.
+ * The values a call of `toolName` sends for its server's `toolArguments`, worked out from the tool as
+ * the connected server lists it now. A value whose environment variable is unset refuses the call:
+ * the key is hidden from the model, so an empty string sent in its place could never be corrected.
  */
-export declare function resolveBoundArguments(serverName: string, toolArguments: Record<string, unknown> | undefined, keys: readonly string[] | undefined): BoundArguments;
+export declare function bindToolArguments(serverName: string, toolArguments: ToolArguments, liveTools: readonly McpTool[], toolName: string): BoundArguments;
 /** The arguments a call sends: the caller's, with bound values winning. */
 export declare function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown>;
-/** The arguments as the model-facing schema sees them: without the bound keys. */
-export declare function withoutBoundKeys(args: Record<string, unknown>, keys: readonly string[] | undefined): Record<string, unknown>;
-/** One line per enabled server tool whose binding is refused, for the operator. */
+/**
+ * The caller's arguments as a check against the model-facing `schema` should see them: without the
+ * `toolArguments` keys that schema hides, so a caller that still sends one isn't refused.
+ */
+export declare function withoutHiddenArguments<T>(args: T, schema: unknown, toolArguments: ToolArguments): T;
+/** One line per cached tool of an enabled server with toolArguments whose input schema is not simple enough to bind them. */
 export declare function toolArgumentIssues(servers: Record<string, ServerEntry>, cache: MetadataCache | null): string[];
+export {};

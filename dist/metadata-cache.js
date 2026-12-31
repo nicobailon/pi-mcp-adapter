@@ -9,7 +9,7 @@ import { createToolSelectorCandidateIndex, EXECUTOR_APP_TOOL_CAP, formatPromptCo
 import { resourceNameToToolName } from "./resource-tools.js";
 import { extractToolAnnotations, extractToolUiStreamMode, interpolateEnvRecord, interpolateEnvVars, resolveBearerToken, resolveConfigPath, resolveServerUrl, stableStringify, } from "./utils.js";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.js";
-import { projectedSchemaFields, projectToolSchema } from "./tool-arguments.js";
+import { hideBoundArguments } from "./tool-arguments.js";
 const CACHE_VERSION = 1;
 // Directories a server keeps listings for, once its listing was seen to depend on the directory.
 const MAX_DIRECTORY_LISTINGS = 8;
@@ -235,7 +235,7 @@ export function outputShapeKey(tool) {
 }
 /** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
 export function cachedOutputShapeKey(tool, definition) {
-    return outputShapeKey({ ...tool, inputSchema: projectToolSchema(tool.inputSchema, definition.toolArguments).schema });
+    return outputShapeKey({ ...tool, inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) });
 }
 /**
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
@@ -390,7 +390,7 @@ export function reconstructToolMetadata(serverName, entry, prefix, definition, c
             name,
             originalName: tool.name,
             description: tool.description ?? "",
-            ...projectedSchemaFields(tool.inputSchema, definition.toolArguments),
+            ...(tool.inputSchema !== undefined ? { inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) } : {}),
             ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
             ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
             ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),

@@ -18,7 +18,7 @@ import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, res
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
-import { resolveBoundArguments, withBoundArguments, withoutBoundKeys } from "./tool-arguments.ts";
+import { bindToolArguments, withBoundArguments, withoutHiddenArguments } from "./tool-arguments.ts";
 import { backgroundTaskHandle } from "./task-jobs.ts";
 import { callToolAnsweringExecutorPauses, isExecutorConnection } from "./executor-pauses.ts";
 import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText, unwrapExecutorCallResult } from "./executor-app-tools.ts";
@@ -1789,7 +1789,8 @@ export async function executeCall(
   }
 
   const normalizedArgs = toolMeta.resourceUri ? args ?? {} : normalizeToolArguments(args);
-  const binding = resolveBoundArguments(serverName, state.config.mcpServers[serverName]?.toolArguments, toolMeta.boundArguments);
+  const toolArguments = toolMeta.resourceUri ? undefined : state.config.mcpServers[serverName]?.toolArguments;
+  const binding = bindToolArguments(serverName, toolArguments, connection.tools, toolMeta.originalName);
   if (!binding.ok) {
     return {
       content: [{ type: "text" as const, text: binding.message }],
@@ -1797,8 +1798,7 @@ export async function executeCall(
     };
   }
   const sentArgs = withBoundArguments(normalizedArgs, binding.bound);
-  // Checked against the schema the model sees, which hides the bound keys.
-  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutBoundKeys(normalizedArgs, toolMeta.boundArguments));
+  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutHiddenArguments(normalizedArgs, toolMeta.inputSchema, toolArguments));
   if (validationError) {
     const schemaText = `\n\nExpected parameters:\n${formatSchema(toolMeta.inputSchema)}`;
     const guarded = await guardMcpOutput(

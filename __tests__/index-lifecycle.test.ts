@@ -2832,7 +2832,6 @@ describe("mcpAdapter session lifecycle", () => {
       prefixedName: "memory_search",
       description: "Search",
       inputSchema: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
-      boundArguments: ["siteId"],
     }]);
     const { createMcpAdapter } = await import("../index.ts");
     const pi = createPi();
@@ -5112,18 +5111,6 @@ describe("directTools: \"search\" — registered inactive, activated by search o
       state.onToolMetadataUpdated("proxy", "tools-list-changed");
 
       expect(registrations(api, "mcp__proxy__echo").at(-1)).toMatchObject({ description: "Echo, now louder", exposure: "deferred" });
-    });
-
-    it("re-registers a deferred tool that stops taking a bound argument", async () => {
-      const lookup = (properties: Record<string, unknown>) => ({ name: "lookup", inputSchema: { type: "object", properties } });
-      const { api, config, state } = await bootCached({ s: [{ command: "x", lifecycle: "eager", toolArguments: { siteId: "north" } }, [lookup({ siteId: { type: "string" }, query: { type: "string" } })]] });
-      await vi.waitFor(() => expect(mocks.updateStatusBar).toHaveBeenCalledWith(state));
-      const registered = registrations(api, "mcp__s__lookup").length;
-
-      mocks.loadMetadataCache.mockReturnValue({ version: 1, servers: { s: cacheEntry(config.mcpServers.s!, { tools: [lookup({ query: { type: "string" } })] }) } });
-      state.onToolMetadataUpdated("s", "tools-list-changed");
-
-      expect(registrations(api, "mcp__s__lookup").length).toBe(registered + 1);
     });
 
     it("adds and withdraws deferred tools when a server's tool list changes", async () => {

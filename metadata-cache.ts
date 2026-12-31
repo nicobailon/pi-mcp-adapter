@@ -34,7 +34,7 @@ import {
   stableStringify,
 } from "./utils.ts";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
-import { projectedSchemaFields, projectToolSchema } from "./tool-arguments.ts";
+import { hideBoundArguments } from "./tool-arguments.ts";
 
 const CACHE_VERSION = 1;
 // Directories a server keeps listings for, once its listing was seen to depend on the directory.
@@ -267,7 +267,7 @@ export function outputShapeKey(tool: Pick<CachedTool, "description" | "inputSche
 
 /** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
 export function cachedOutputShapeKey(tool: CachedTool, definition: Pick<ServerEntry, "toolArguments">): string {
-  return outputShapeKey({ ...tool, inputSchema: projectToolSchema(tool.inputSchema, definition.toolArguments).schema });
+  return outputShapeKey({ ...tool, inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) });
 }
 
 /**
@@ -457,7 +457,7 @@ export function reconstructToolMetadata(
       name,
       originalName: tool.name,
       description: tool.description ?? "",
-      ...projectedSchemaFields(tool.inputSchema, definition.toolArguments),
+      ...(tool.inputSchema !== undefined ? { inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) } : {}),
       ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
       ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
       ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),

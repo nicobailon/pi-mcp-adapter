@@ -7,12 +7,13 @@ import { executeCall } from "../proxy-modes.ts";
 import { McpServerManager } from "../server-manager.ts";
 import type { McpExtensionState } from "../state.ts";
 import { buildToolMetadata } from "../tool-metadata.ts";
-import type { ServerEntry } from "../types.ts";
+import type { McpTool, ServerEntry } from "../types.ts";
 
 const fixture = fileURLToPath(new URL("./fixtures/bound-arguments-server.mjs", import.meta.url));
 const managers: McpServerManager[] = [];
 
-async function connect(toolArguments: Record<string, unknown>, settings: Record<string, unknown> = {}) {
+// `cachedTools` stands for a cache written before the server changed its tools.
+async function connect(toolArguments: Record<string, unknown>, settings: Record<string, unknown> = {}, cachedTools?: McpTool[]) {
   const definition: ServerEntry = { command: process.execPath, args: [fixture], toolArguments };
   const manager = new McpServerManager();
   managers.push(manager);
@@ -26,10 +27,9 @@ async function connect(toolArguments: Record<string, unknown>, settings: Record<
     completedUiSessions: [],
     uiServer: null,
   } as unknown as McpExtensionState;
-  const cacheEntry = { configHash: "", tools: serializeTools(connection.tools), resources: [], cachedAt: Date.now() };
-  const [spec] = resolveServerToolSpecs("jira", definition, cacheEntry, "server", true, undefined);
-  const direct = createDirectToolExecutor(() => state, () => null, spec!);
-  return { state, direct };
+  const cacheEntry = { configHash: "", tools: serializeTools(cachedTools ?? connection.tools), resources: [], cachedAt: Date.now() };
+  const [spec, other] = resolveServerToolSpecs("jira", definition, cacheEntry, "server", true, undefined);
+  return { state, direct: createDirectToolExecutor(() => state, () => null, spec!), directOther: createDirectToolExecutor(() => state, () => null, other!) };
 }
 
 const sent = (result: { content: Array<{ type: string; text?: string }> }) => JSON.parse(result.content[0]!.text!);
@@ -71,6 +71,16 @@ describe("toolArguments on calls", () => {
 
     expect(await executeCall(state, "jira_get_issue", { issueIdOrKey: "PROJ-1" })).toMatchObject({ content: [{ text: message }], details: { error: "call_failed" } });
     expect(await direct("call-1", { issueIdOrKey: "PROJ-1" })).toMatchObject({ content: [{ text: message }], details: { error: "call_failed" } });
+  });
+
+  it("binds by the tool as the connected server lists it, not as the cache had it", async () => {
+    const { direct, directOther } = await connect({ cloudId: "cloud-1" }, {}, [
+      { name: "get_issue", inputSchema: { type: "object", properties: { issueIdOrKey: { type: "string" } } } },
+      { name: "list_projects", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, query: { type: "string" } } } },
+    ]);
+
+    expect(sent(await direct("call-1", { issueIdOrKey: "PROJ-1" }))).toEqual({ issueIdOrKey: "PROJ-1", cloudId: "cloud-1" });
+    expect(sent(await directOther("call-2", { query: "x" }))).toEqual({ query: "x" });
   });
 
   it("asks again for a session approval after the binding changes", async () => {

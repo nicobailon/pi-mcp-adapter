@@ -83,11 +83,11 @@ Some servers require the same argument on every tool, such as the ID of the acco
 }
 ```
 
-It applies only to tools whose input schema declares the argument at its top level, in `properties` or `required`. For those tools the argument is removed from the schema the model sees, in direct tools, search, describe and codemode, and its value is added to every call: from the model, a script, another extension, or an MCP App. A value from the config replaces one the caller sends. Other tools of the server are called unchanged.
+It applies only to tools with a simple input schema that lists the argument in its top-level `properties`. A simple schema uses only `type`, `properties`, `required`, `additionalProperties`, `title`, `description`, `$schema`, `$id`, `$comment`, `examples`, `default`, `$defs` and `definitions` at its top level. For those tools the argument is removed from the schema the model sees, in direct tools, search, describe and codemode, and its value is added to every call: from the model, a script, another extension, or an MCP App. A value from the config replaces one the caller sends. Which tools take the argument is checked on each call against the tool as the server lists it then. Other tools of the server are called unchanged.
 
 - String values support `${VAR}` interpolation when the call is made. A call whose variable isn't set is refused with an error that names the server, argument and variable; nothing is sent.
 - Approval prompts and session approvals cover the values that are sent, so changing a value asks again.
-- A tool whose schema also covers the argument in `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`, `not`, a dependency keyword, or an `enum` or `const` of whole argument objects keeps its full schema and gets no value; the adapter warns once per session.
+- A tool whose schema uses any other keyword at its top level, such as `anyOf` or `if`, keeps its full schema and gets no value; the adapter names it once per session.
 - A project config that sets `toolArguments` for a server replaces the whole map, as for `headers` and `env`; one that leaves it out keeps the inherited values. A config that points the server at a different `url` doesn't inherit them.
 
 ### Custom HTTPS trust

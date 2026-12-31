@@ -28,7 +28,7 @@ import { callToolPausingForElicitation } from "./elicitation-handler.ts";
 import { callToolAnsweringExecutorPauses } from "./executor-pauses.ts";
 import { extractUiToolVisibility, isUiToolCallableByApp } from "./ui-tool-visibility.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
-import { projectToolSchema, resolveBoundArguments, withBoundArguments } from "./tool-arguments.ts";
+import { bindToolArguments, hideBoundArguments, withBoundArguments } from "./tool-arguments.ts";
 import {
   createUiModelContextUpdate,
   extractUiPromptText,
@@ -458,8 +458,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
           return;
         }
         const definition = options.config?.mcpServers[options.serverName] ?? options.state?.config.mcpServers[options.serverName];
-        const projection = projectToolSchema(toolDefinition.inputSchema, definition?.toolArguments);
-        const binding = resolveBoundArguments(options.serverName, definition?.toolArguments, projection.keys);
+        const binding = bindToolArguments(options.serverName, definition?.toolArguments, toolDefinitions, callParams.name);
         if (!binding.ok) {
           sendJson(res, 400, { ok: false, error: binding.message });
           return;
@@ -480,7 +479,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
           originalName: callParams.name,
           description: toolDefinition?.description ?? "",
           // The model-facing schema, so an approval granted on another path covers this call.
-          ...(toolDefinition?.inputSchema !== undefined ? { inputSchema: projection.schema } : {}),
+          ...(toolDefinition?.inputSchema !== undefined ? { inputSchema: hideBoundArguments(toolDefinition.inputSchema, definition?.toolArguments) } : {}),
           ...(uiResourceUri !== undefined ? { uiResourceUri } : {}),
           ...(uiVisibility !== undefined ? { uiVisibility } : {}),
           ...(annotations !== undefined ? { annotations } : {}),
