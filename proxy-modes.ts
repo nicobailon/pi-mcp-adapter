@@ -79,7 +79,8 @@ const INSTRUCTIONS_PREVIEW_LENGTH = 300;
 const REGEX_SAFETY_CHECK_PARAMS = {
   attackTimeout: 50,
   incubationTimeout: 50,
-  timeout: 250,
+  // Room for a cold first check: the in-process checker refuses a safe pattern that runs out of time.
+  timeout: 1000,
 } as const;
 
 const backgroundAuthWatchers = new WeakMap<McpExtensionState, Map<string, Promise<void>>>();
