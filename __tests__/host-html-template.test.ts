@@ -107,12 +107,11 @@ describe("buildHostHtmlTemplate", () => {
       expect(html).toContain("visibilitychange");
     });
 
-    it("sends generated tool-call intents through a host-only endpoint", () => {
+    it("returns the tool result directly without posting a second intent", () => {
       const html = buildHostHtmlTemplate(createMinimalInput());
 
-      expect(html).toContain('await post("/proxy/ui/generated-tool-call-intent", {');
-      expect(html).toContain("tool: params.name");
-      expect(html).not.toContain("_piGeneratedToolCallIntent");
+      expect(html).toContain('return post("/proxy/tools/call", params);');
+      expect(html).not.toContain("/proxy/ui/generated-tool-call-intent");
     });
   });
 
