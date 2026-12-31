@@ -434,7 +434,10 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
   const earlyConfig = programmaticConfig
     ? resolveConfiguredClaudePluginMcp(cloneMcpConfig(sessionConfig), process.cwd())
     : excludeProjectServersAtLoadTime(loadMcpConfig(earlyConfigPath));
-  const earlyCache = loadMetadataCache();
+  // Pi starts its first session in the process directory; session_start sets each session's own. The cache
+  // reads and writes take this adapter's directory, since other sessions in the process can be elsewhere.
+  let sessionDirectory = process.cwd();
+  const earlyCache = loadMetadataCache(sessionDirectory);
   const envRaw = process.env.MCP_DIRECT_TOOLS;
   const envDirectToolOverride = parseEnvDirectToolOverride(envRaw);
   const namespaceEnvOverride = resolveNamespaceEnvOverride(envRaw, envDirectToolOverride);
@@ -1064,7 +1067,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
     const notificationGeneration = lifecycleGeneration;
     const notificationOwner = currentOwner;
     const config = state?.config ?? earlyConfig;
-    const cache = withSessionMetadata(loadMetadataCache(), config, state?.sessionMetadata);
+    const cache = withSessionMetadata(loadMetadataCache(state?.cwd ?? sessionDirectory), config, state?.sessionMetadata);
     const result = syncDirectTools(config, cache);
     syncDeferredTools(config, cache, result.reservedDirectNames, result.specs);
     if (state) {
@@ -1134,7 +1137,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
     }
   }
 
-  function getDeferredSessionSnapshot(cwd: string | undefined): {
+  function getDeferredSessionSnapshot(cwd: string): {
     config: McpConfig;
     cache: MetadataCache | null;
     enabledServerCount: number;
@@ -1143,14 +1146,14 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
   } | undefined {
     let config: McpConfig;
     if (programmaticConfig) {
-      config = resolveConfiguredClaudePluginMcp(cloneMcpConfig(sessionConfig), cwd ?? process.cwd());
+      config = resolveConfiguredClaudePluginMcp(cloneMcpConfig(sessionConfig), cwd);
     } else {
       const loadedConfig = loadMcpConfig(earlyConfigPath, cwd);
       // Project servers and script tools require the authoritative session trust context.
       if (hasProjectServerDefinitions(loadedConfig) || hasProjectScriptToolDefinitions(loadedConfig)) return undefined;
       config = loadedConfig;
     }
-    const cache = loadMetadataCache();
+    const cache = loadMetadataCache(cwd);
     const enabledServers = Object.values(config.mcpServers).filter((definition) => !isServerDisabled(definition));
     if (enabledServers.some((definition) => definition.lifecycle === "eager" || definition.lifecycle === "keep-alive")) return undefined;
     if (envRaw !== undefined && envRaw !== "__none__"
@@ -1724,6 +1727,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
 
   pi.on("session_start", async (_event, ctx) => {
     sessionCtx = null;
+    sessionDirectory = ctx.cwd;
     if (ctx.mode === "tui") releaseSdkWarnings ??= routeSdkWarningsToLog();
     // A host that embeds the adapter with its own config ships it inside another package; its users never installed this one.
     if (options.config === undefined && options.configPath === undefined) {
@@ -1816,7 +1820,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         // Pi cannot unregister commands. Wait until cwd is authoritative, and
         // under the opt-in wait for live metadata, before exposing prompts.
         if (config.settings?.deferWithMissingMetadata !== true) {
-          registerPromptCommands(resolveCachedPrompts(config));
+          registerPromptCommands(resolveCachedPrompts(config, ctx.cwd));
         }
         deliverLargeDirectToolsAdvisory(ctx, config, directResult.specs);
         if (generation !== lifecycleGeneration || !owner.isActive() || currentOwner !== owner) return;
@@ -1842,7 +1846,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
     if (envRaw !== undefined && envRaw !== "__none__") {
       const missingEnvDirectTools = getMissingConfiguredDirectToolServers(
         earlyConfig,
-        loadMetadataCache(),
+        loadMetadataCache(ctx.cwd),
         envDirectToolOverride,
       );
       if (missingEnvDirectTools.length > 0) {

@@ -175,14 +175,14 @@ export function executorAppToolsStatus(state: McpExtensionState, serverName: str
  * A server's Executor app catalog: this session's, or the cache file's. `readCache` lets a caller
  * that asks about many servers read the cache file once.
  */
-export function executorCatalogOf(state: McpExtensionState, serverName: string, readCache: () => MetadataCache | null = loadMetadataCache) {
+export function executorCatalogOf(state: McpExtensionState, serverName: string, readCache: () => MetadataCache | null = () => loadMetadataCache(state.cwd)) {
   return (state.sessionMetadata?.get(serverName) ?? readCache()?.servers[serverName])?.executorApps;
 }
 
 /** Reads the metadata cache file on first use only. */
-export function cacheReader(): () => MetadataCache | null {
+export function cacheReader(sessionDirectory: string): () => MetadataCache | null {
   let cache: MetadataCache | null | undefined;
-  return () => cache === undefined ? (cache = loadMetadataCache()) : cache;
+  return () => cache === undefined ? (cache = loadMetadataCache(sessionDirectory)) : cache;
 }
 
 /** The ⚠ line for each app an Executor server's catalog couldn't list. */

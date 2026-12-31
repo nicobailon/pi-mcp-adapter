@@ -2,14 +2,20 @@ import type { CachedExecutorAppTool, CachedPrompt, CachedResource, CachedTool, M
 import { type ToolPrefix, type ToolSelectorCandidateIndex } from "./types.ts";
 export type { CachedPrompt, CachedResource, CachedTool, MetadataCache, ServerCacheEntry } from "./types.ts";
 export declare function getMetadataCachePath(): string;
-export declare function loadMetadataCache(): MetadataCache | null;
+/**
+ * The cache as the Pi session in `sessionDirectory` sees it. Without a directory every entry reads as
+ * stored, so a server with per-directory listings shows the most recent one.
+ */
+export declare function loadMetadataCache(sessionDirectory?: string): MetadataCache | null;
 /**
  * The cache plus what this session already listed. Private or zero-TTL listings are never
  * persisted as valid, but this session's own listing still counts for this session.
  */
 export declare function withSessionMetadata(cache: MetadataCache | null, config: McpConfig, sessionMetadata: ReadonlyMap<string, ServerCacheEntry> | undefined): MetadataCache | null;
+/** Writes listings as the Pi session in `options.sessionDirectory` sees the cache (see `loadMetadataCache`). */
 export declare function saveMetadataCache(cache: MetadataCache, options?: {
     startupSnapshot?: MetadataCache["servers"];
+    sessionDirectory?: string;
 }): void;
 export declare function computeServerHash(definition: ServerEntry, environment?: NodeJS.ProcessEnv): string;
 /**
@@ -21,11 +27,11 @@ export declare function outputShapeKey(tool: Pick<CachedTool, "description" | "i
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
  * and tool. The entry comes from the same read the write replaces, so newer metadata from other Pi processes is kept.
  */
-export declare function saveObservedOutput(serverName: string, definition: ServerEntry, toolName: string, toolKey: string, output: NonNullable<ServerCacheEntry["outputShapes"]>[string]): void;
+export declare function saveObservedOutput(serverName: string, definition: ServerEntry, toolName: string, toolKey: string, output: NonNullable<ServerCacheEntry["outputShapes"]>[string], sessionDirectory?: string): void;
 /** Output shapes to carry into a rewritten cache entry: same config, not private, and only tools whose definition kept its shape key. */
 export declare function keepOutputShapes(previous: ServerCacheEntry | undefined, configHash: string, tools: CachedTool[]): ServerCacheEntry["outputShapes"];
 /** Adds an Executor server's app catalog to its cache entry on disk, if that entry is still the same, persistable listing. */
-export declare function saveExecutorCatalog(serverName: string, configHash: string, catalog: NonNullable<ServerCacheEntry["executorApps"]>): void;
+export declare function saveExecutorCatalog(serverName: string, configHash: string, catalog: NonNullable<ServerCacheEntry["executorApps"]>, sessionDirectory?: string): void;
 export declare function isServerCacheValid(entry: ServerCacheEntry, definition: ServerEntry, maxAgeMs?: number, environment?: NodeJS.ProcessEnv): boolean;
 export declare function parseDirectToolSelectors(selectors: string[]): {
     servers: Set<string>;

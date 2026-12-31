@@ -17,6 +17,7 @@ vi.mock("../metadata-cache.ts", () => ({
   createCachedToolSelectorCandidateIndex: vi.fn(() => undefined),
   getMissingConfiguredDirectToolServers: vi.fn(() => [] as string[]),
   isServerCacheValid: vi.fn(() => false),
+  listingDirectory: vi.fn(() => undefined),
   loadMetadataCache: vi.fn(() => mocks.cache),
   reconstructPromptMetadata: vi.fn(() => []),
   reconstructToolMetadata: vi.fn(() => []),

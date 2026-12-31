@@ -149,7 +149,7 @@ export async function showStatus(state: McpExtensionState, ctx: ExtensionContext
   if (state.scriptToolIssues?.length) {
     lines.push(...state.scriptToolIssues.map((issue) => `⚠ ${issue}`), "");
   }
-  const readCache = cacheReader();
+  const readCache = cacheReader(state.cwd);
   const catalogNotes = executorCatalogNotes(state, readCache);
   if (catalogNotes.length > 0) {
     lines.push(...catalogNotes.map((note) => `⚠ ${sanitizeTerminalText(note)}`), "");
@@ -269,7 +269,7 @@ export async function showTools(state: McpExtensionState, ctx: ExtensionContext)
     .filter(([serverName]) => !isServerInActiveFailureBackoff(state, serverName));
   // Executor's app tools are counted in one line per server, not listed: there can be a thousand.
   const allTools = servers.flatMap(([, metadata]) => ownTools(metadata).map(m => m.name));
-  const readCache = cacheReader();
+  const readCache = cacheReader(state.cwd);
   const appToolLines = servers.flatMap(([serverName]) => {
     const line = executorAppToolsLine(state, serverName, readCache);
     return line ? [`  ${serverName}: ${line}`] : [];
@@ -820,7 +820,7 @@ function buildMcpPanelCallbacks(
     getFailureMessage: (serverName: string) => state.blockedProjectServers?.get(serverName)?.reason
       ?? authStatusFailures.get(serverName) ?? getFailureMessage(state, serverName),
     refreshCacheAfterReconnect: (serverName: string) => {
-      const freshCache = loadMetadataCache();
+      const freshCache = loadMetadataCache(state.cwd);
       return freshCache?.servers?.[serverName] ?? null;
     },
   };
@@ -850,7 +850,7 @@ export async function openMcpPanel(
   }
 
   const config = state.config;
-  const cache = withSessionMetadata(loadMetadataCache(), config, state.sessionMetadata);
+  const cache = withSessionMetadata(loadMetadataCache(state.cwd), config, state.sessionMetadata);
   const configPath = pi.getFlag("mcp-config") as string | undefined ?? configOverridePath;
   const provenanceMap = getServerProvenance(configPath, ctx.cwd);
   const { lines: noticeLines, fingerprint } = buildSharedConfigNoticeLines(configPath, ctx.cwd);
@@ -967,7 +967,7 @@ export async function openMcpAuthPanel(
     return { configChanged: false };
   }
 
-  const cache = loadMetadataCache();
+  const cache = loadMetadataCache(state.cwd);
   const configPath = pi.getFlag("mcp-config") as string | undefined ?? configOverridePath;
   const provenanceMap = getServerProvenance(configPath, ctx.cwd);
   let overlayHandle: OverlayHandle | undefined;
