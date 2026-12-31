@@ -13,6 +13,11 @@ import { hideBoundArguments } from "./tool-arguments.js";
 const CACHE_VERSION = 1;
 // Directories a server keeps listings for, once its listing was seen to depend on the directory.
 const MAX_DIRECTORY_LISTINGS = 8;
+// Bounds on what a server's skills listing may put in the cache file.
+const MAX_CACHED_SKILLS = 1000;
+const MAX_SKILL_NAME = 64;
+const MAX_SKILL_DESCRIPTION = 256;
+const MAX_SKILL_URI = 2048;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
 }
@@ -71,7 +76,7 @@ function withoutDirectory(entry) {
     return listing;
 }
 function listingKey(entry) {
-    return stableStringify({ tools: entry.tools, resources: entry.resources, prompts: entry.prompts, instructions: entry.instructions });
+    return stableStringify({ tools: entry.tools, resources: entry.resources, prompts: entry.prompts, instructions: entry.instructions, skills: entry.skills });
 }
 /**
  * Places a new listing over the entry on disk. A server keeps one shared entry until a listing made in one
@@ -149,12 +154,17 @@ export function saveMetadataCache(cache, options = {}) {
         return next;
     });
 }
-/** A private or zero-TTL listing's Executor app catalog stays in the session that fetched it. */
+/** A private or zero-TTL listing's Executor app catalog, and a private or expired skills listing, stay in the session that fetched them. */
 function withoutSessionOnlyCatalog(entry) {
-    if (!entry.executorApps || (entry.cacheScope !== "private" && entry.ttlMs !== 0))
-        return entry;
-    const { executorApps: _sessionOnly, ...persisted } = entry;
-    return persisted;
+    let persisted = entry;
+    if (entry.skills && (entry.skills.cacheScope === "private" || !listedSkills(entry.skills))) {
+        const { skills: _sessionOnly, ...rest } = entry;
+        persisted = rest;
+    }
+    if (!persisted.executorApps || (persisted.cacheScope !== "private" && persisted.ttlMs !== 0))
+        return persisted;
+    const { executorApps: _sessionOnly, ...rest } = persisted;
+    return rest;
 }
 /** Reads the cache file, applies one update, and writes the result; an update returning undefined skips the write. */
 function updateMetadataCacheFile(sessionDirectory, update) {
@@ -520,6 +530,29 @@ export function serializeResources(resources) {
         name: r.name,
         ...(r.description !== undefined ? { description: r.description } : {}),
     }));
+}
+/**
+ * A skills listing as the cache keeps it: URI, name and description, each bounded, and at most `MAX_CACHED_SKILLS` rows.
+ * @internal
+ */
+export function serializeSkills(skills, hints = {}) {
+    const listed = skills.filter(skill => skill.uri.length <= MAX_SKILL_URI).slice(0, MAX_CACHED_SKILLS).map(({ uri, frontmatter }) => ({
+        uri, name: frontmatter.name.slice(0, MAX_SKILL_NAME), description: frontmatter.description.slice(0, MAX_SKILL_DESCRIPTION),
+    }));
+    return { listed, ...(listed.length < skills.length ? { total: skills.length } : {}), ...hints };
+}
+/**
+ * The skills of a listing that hasn't expired, with how many the server listed; undefined when there is none.
+ * A corrupt cache file can hold anything, so rows without a string URI, name and description are left out.
+ * @internal
+ */
+export function listedSkills(listing, now = Date.now()) {
+    if (!Array.isArray(listing?.listed))
+        return undefined;
+    if (typeof listing.expiresAt === "number" && listing.expiresAt <= now)
+        return undefined;
+    const skills = listing.listed.filter((skill) => typeof skill?.uri === "string" && typeof skill.name === "string" && typeof skill.description === "string");
+    return { skills, total: Math.max(typeof listing.total === "number" ? listing.total : 0, skills.length) };
 }
 export function serializePrompts(prompts) {
     return (prompts ?? [])

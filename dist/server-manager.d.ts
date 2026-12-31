@@ -6,6 +6,7 @@ import { type ServerSamplingConfig } from "./sampling-handler.ts";
 import { type ServerElicitationConfig } from "./elicitation-handler.ts";
 import { type RawRequestChannel } from "./mcp-tasks.ts";
 import type { TaskEnabledSession } from "@modelcontextprotocol/ext-tasks/client";
+import type { Skill } from "@modelcontextprotocol/client/ext/skills";
 export declare function isUnauthorizedHttpError(error: unknown): boolean;
 export interface ServerConnection {
     client: Client;
@@ -24,6 +25,14 @@ export interface ServerConnection {
     prompts: McpPrompt[];
     /** True when prompts were advertised but prompts/list failed. */
     promptDiscoveryFailed?: boolean;
+    /** Skills listed at connect; absent when the server doesn't declare io.modelcontextprotocol/skills. */
+    skills?: Skill[];
+    skillListHints?: {
+        expiresAt?: number;
+        cacheScope?: "public" | "private";
+    };
+    /** True when skills were declared but skills/list failed. */
+    skillDiscoveryFailed?: boolean;
     instructions?: string;
     lastUsedAt: number;
     inFlight: number;
@@ -165,6 +174,7 @@ export declare class McpServerManager {
     private connectHttpClient;
     private fetchAllTools;
     private fetchAllPrompts;
+    private fetchAllSkills;
     private fetchAllResources;
     private attachAdapterNotificationHandlers;
     registerUiStreamListener(streamToken: string, listener: UiStreamListener): void;

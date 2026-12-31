@@ -51,4 +51,32 @@ describe("MCP panel", () => {
     expect(rendered).not.toContain("(not cached)");
     expect(rendered).toContain("1/2");
   });
+
+  it("shows the skills this session knows, as mcp({ server }) does, without connecting", async () => {
+    process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-mcp-panel-agent-"));
+    const skills = (name: string, more: { expiresAt?: number; cacheScope?: "private" }) => ({ listed: [{ uri: `skill://${name}/SKILL.md`, name, description: "Does it" }], ...more });
+    let rendered = "";
+    const ui = { notify: vi.fn(), custom: vi.fn((factory: any) => {
+      const panel = factory({ requestRender() {} }, undefined, undefined, () => {});
+      for (const key of ["\r", "\x1b[B", "\r"]) panel.handleInput(key);
+      rendered = stripAnsi(panel.render(100).join("\n"));
+      panel.handleInput("\x03");
+    }) };
+    const state = {
+      programmaticConfig: false,
+      config: { mcpServers: { expired: { command: "expired" }, github: { command: "github" } } },
+      authStorageOptions: {},
+      manager: { getConnection: () => undefined },
+      failureTracker: new Map(),
+      failureMessages: new Map(),
+      skillListings: new Map([
+        ["expired", skills("old", { expiresAt: Date.now() - 1 })],
+        ["github", skills("review", { cacheScope: "private" })],
+      ]),
+    } as any;
+
+    await openMcpPanel(state, { getFlag: () => undefined } as any, { hasUI: true, mode: "tui", cwd: tmpdir(), ui } as any);
+
+    expect(rendered.match(/Skills: [^│]*/g)?.map(line => line.trim())).toEqual(["Skills: review  /mcp-skill github <skill>"]);
+  });
 });
