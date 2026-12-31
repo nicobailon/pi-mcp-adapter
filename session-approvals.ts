@@ -26,7 +26,9 @@ export type SessionApprovalEntry =
   /** A skill of this server was loaded on this branch. */
   | { version: 1; kind: "skill_loaded"; serverName: string }
   /** The user allowed reads of serverName's resources while a skill of skillServerName is loaded, for both configs. */
-  | { version: 1; kind: "skill_read"; skillServerName: string; serverName: string; configHash: string };
+  | ({ version: 1; kind: "skill_read" } & SkillRead);
+
+interface SkillRead { skillServerName: string; serverName: string; configHash: string }
 
 export type SessionApprovalWriter = (record: SessionApprovalEntry) => void;
 
@@ -195,16 +197,17 @@ function skillReadKey(skillServerName: string, serverName: string, configHash: s
   return `${skillServerName}\u0000${serverName}\u0000${configHash}`;
 }
 
-/** The servers whose loaded skills the user has not yet allowed to lead to reads of serverName's resources. */
-export function skillServersAskingToRead(state: McpExtensionState, serverName: string): string[] {
-  return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName
-    && !state.approvedSkillReads?.has(skillReadKey(skillServerName, serverName, skillReadConfigHash(state, skillServerName, serverName))));
+/** The pairs the user has not yet allowed: a server with a loaded skill, and serverName whose resources are to be read. */
+export function skillReadsToAllow(state: McpExtensionState, serverName: string): SkillRead[] {
+  return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName)
+    .map(skillServerName => ({ skillServerName, serverName, configHash: skillReadConfigHash(state, skillServerName, serverName) }))
+    .filter(read => !state.approvedSkillReads?.has(skillReadKey(read.skillServerName, serverName, read.configHash)));
 }
 
-export function rememberSkillRead(state: McpExtensionState, skillServerName: string, serverName: string): void {
-  const configHash = skillReadConfigHash(state, skillServerName, serverName);
-  (state.approvedSkillReads ??= new Set()).add(skillReadKey(skillServerName, serverName, configHash));
-  persist(state, { version: 1, kind: "skill_read", skillServerName, serverName, configHash });
+/** Remembers a pair as it was when the user was asked, so a server replaced since then isn't covered. */
+export function rememberSkillRead(state: McpExtensionState, read: SkillRead): void {
+  (state.approvedSkillReads ??= new Set()).add(skillReadKey(read.skillServerName, read.serverName, read.configHash));
+  persist(state, { version: 1, kind: "skill_read", ...read });
 }
 
 /** Bind broad consent to this configured server, not a replacement with the same name. */

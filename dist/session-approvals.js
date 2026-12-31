@@ -134,15 +134,16 @@ function skillReadConfigHash(state, skillServerName, serverName) {
 function skillReadKey(skillServerName, serverName, configHash) {
     return `${skillServerName}\u0000${serverName}\u0000${configHash}`;
 }
-/** The servers whose loaded skills the user has not yet allowed to lead to reads of serverName's resources. */
-export function skillServersAskingToRead(state, serverName) {
-    return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName
-        && !state.approvedSkillReads?.has(skillReadKey(skillServerName, serverName, skillReadConfigHash(state, skillServerName, serverName))));
+/** The pairs the user has not yet allowed: a server with a loaded skill, and serverName whose resources are to be read. */
+export function skillReadsToAllow(state, serverName) {
+    return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName)
+        .map(skillServerName => ({ skillServerName, serverName, configHash: skillReadConfigHash(state, skillServerName, serverName) }))
+        .filter(read => !state.approvedSkillReads?.has(skillReadKey(read.skillServerName, serverName, read.configHash)));
 }
-export function rememberSkillRead(state, skillServerName, serverName) {
-    const configHash = skillReadConfigHash(state, skillServerName, serverName);
-    (state.approvedSkillReads ??= new Set()).add(skillReadKey(skillServerName, serverName, configHash));
-    persist(state, { version: 1, kind: "skill_read", skillServerName, serverName, configHash });
+/** Remembers a pair as it was when the user was asked, so a server replaced since then isn't covered. */
+export function rememberSkillRead(state, read) {
+    (state.approvedSkillReads ??= new Set()).add(skillReadKey(read.skillServerName, read.serverName, read.configHash));
+    persist(state, { version: 1, kind: "skill_read", ...read });
 }
 /** Bind broad consent to this configured server, not a replacement with the same name. */
 export function getServerApprovalIdentity(state, serverName) {

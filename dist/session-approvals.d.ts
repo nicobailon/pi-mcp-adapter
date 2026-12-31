@@ -22,13 +22,15 @@ export type SessionApprovalEntry = {
     serverName: string;
 }
 /** The user allowed reads of serverName's resources while a skill of skillServerName is loaded, for both configs. */
- | {
+ | ({
     version: 1;
     kind: "skill_read";
+} & SkillRead);
+interface SkillRead {
     skillServerName: string;
     serverName: string;
     configHash: string;
-};
+}
 export type SessionApprovalWriter = (record: SessionApprovalEntry) => void;
 export declare function computeToolArgumentsHash(args: unknown): string;
 export declare function computeToolDefinitionHash(toolMeta: Pick<ToolMetadata, "originalName" | "inputSchema" | "resourceUri" | "uiResourceUri">): string;
@@ -41,12 +43,14 @@ export declare function getToolApprovalIdentity(serverName: string, toolMeta: Pi
 export declare function createSessionApprovalWriter(appendEntry: (customType: string, data?: unknown) => void, canAppend?: (() => boolean) | undefined): SessionApprovalWriter;
 export declare function rememberToolApproval(state: McpExtensionState, serverName: string, toolMeta: Pick<ToolMetadata, "originalName" | "inputSchema" | "resourceUri" | "uiResourceUri">, args: unknown): void;
 export declare function rememberSkillServer(state: McpExtensionState, serverName: string): void;
-/** The servers whose loaded skills the user has not yet allowed to lead to reads of serverName's resources. */
-export declare function skillServersAskingToRead(state: McpExtensionState, serverName: string): string[];
-export declare function rememberSkillRead(state: McpExtensionState, skillServerName: string, serverName: string): void;
+/** The pairs the user has not yet allowed: a server with a loaded skill, and serverName whose resources are to be read. */
+export declare function skillReadsToAllow(state: McpExtensionState, serverName: string): SkillRead[];
+/** Remembers a pair as it was when the user was asked, so a server replaced since then isn't covered. */
+export declare function rememberSkillRead(state: McpExtensionState, read: SkillRead): void;
 /** Bind broad consent to this configured server, not a replacement with the same name. */
 export declare function getServerApprovalIdentity(state: McpExtensionState, serverName: string): {
     definition: import("./types.ts").ServerEntry;
     hash: string;
 } | undefined;
 export declare function restoreSessionApprovalState(state: McpExtensionState, branchEntries: readonly unknown[]): void;
+export {};

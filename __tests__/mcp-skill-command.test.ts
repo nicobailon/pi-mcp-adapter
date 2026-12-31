@@ -411,6 +411,22 @@ describe("resource reads of another server while a skill is loaded", () => {
     expect(select).toHaveBeenCalledTimes(1);
   }, 20_000);
 
+  it("asks again when a server is replaced while the question is open", async () => {
+    const target = await startSession(adapter, true);
+    const pi = apis.get(target)!;
+    const registration = registerMcpServer({ pi, name: "swapped", definition: server("swapped") });
+    await run(target, "swapped code-review");
+    const before = reads("notes");
+    select.mockReset().mockResolvedValue("Deny").mockImplementationOnce(async () => {
+      await registration.dispose();
+      registerMcpServer({ pi, name: "swapped", definition: { ...server("swapped"), cwd: root } });
+      return "Allow for this session";
+    });
+    expect(await read(target, "notes")).toBe(refused('MCP server "swapped"'));
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(reads("notes")).toBe(before);
+  }, 20_000);
+
   it("follows the session's branch, and refuses without a UI", async () => {
     const target = await startSession(adapter, true);
     await run(target, "demo code-review");
