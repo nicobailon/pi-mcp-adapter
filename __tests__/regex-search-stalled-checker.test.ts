@@ -18,7 +18,8 @@ afterEach(() => {
 
 it("answers a regex search when recheck's native checker never starts (#977)", () => {
   const stalled = join(directory, "recheck");
-  writeFileSync(stalled, "#!/bin/sh\nexec sleep 600\n");
+  // Longer than the test timeout, so a regression fails instead of blocking the whole run.
+  writeFileSync(stalled, "#!/bin/sh\nexec sleep 8\n");
   chmodSync(stalled, 0o755);
   process.env.RECHECK_BIN = stalled;
   const state = {
