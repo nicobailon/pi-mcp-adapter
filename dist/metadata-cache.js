@@ -9,7 +9,7 @@ import { createToolSelectorCandidateIndex, EXECUTOR_APP_TOOL_CAP, formatPromptCo
 import { resourceNameToToolName } from "./resource-tools.js";
 import { extractToolAnnotations, extractToolUiStreamMode, interpolateEnvRecord, interpolateEnvVars, resolveBearerToken, resolveConfigPath, resolveServerUrl, stableStringify, } from "./utils.js";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.js";
-import { modelInputSchema } from "./tool-arguments.js";
+import { projectedSchemaFields, projectToolSchema } from "./tool-arguments.js";
 const CACHE_VERSION = 1;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
@@ -160,7 +160,7 @@ export function outputShapeKey(tool) {
 }
 /** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
 export function cachedOutputShapeKey(tool, definition) {
-    return outputShapeKey({ ...tool, inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) });
+    return outputShapeKey({ ...tool, inputSchema: projectToolSchema(tool.inputSchema, definition.toolArguments).schema });
 }
 /**
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
@@ -315,7 +315,7 @@ export function reconstructToolMetadata(serverName, entry, prefix, definition, c
             name,
             originalName: tool.name,
             description: tool.description ?? "",
-            ...(tool.inputSchema !== undefined ? { inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) } : {}),
+            ...projectedSchemaFields(tool.inputSchema, definition.toolArguments),
             ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
             ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
             ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),

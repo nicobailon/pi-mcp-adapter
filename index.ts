@@ -21,6 +21,7 @@ import { buildScriptToolSavePrompt, checkScriptToolCode, checkScriptToolSave, sc
 import { namespaceProxyName } from "./mcp-references.ts";
 import { isServerInActiveFailureBackoff } from "./failure-backoff.ts";
 import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
+import { toolArgumentIssues } from "./tool-arguments.ts";
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
@@ -1085,7 +1086,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         "info",
       ));
     }
-    if (ctx && state) deliverScriptToolIssues(ctx, scriptToolIssuesOf(state));
+    if (ctx && state) deliverScriptToolIssues(ctx, [...scriptToolIssuesOf(state), ...toolArgumentIssues(config.mcpServers, cache)]);
   }
 
   // Shows each script-tool or server config issue once per session, whichever sync found it.
@@ -1792,7 +1793,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         sessionScriptToolIssues = deferredSnapshot.scriptToolIssues;
         const directResult = syncDirectTools(config, cache);
         syncDeferredTools(config, cache, directResult.reservedDirectNames, directResult.specs);
-        deliverScriptToolIssues(ctx, [...sessionScriptToolIssues, ...scriptToolSurfaceIssues]);
+        deliverScriptToolIssues(ctx, [...sessionScriptToolIssues, ...scriptToolSurfaceIssues, ...toolArgumentIssues(config.mcpServers, cache)]);
         syncProxyTool(config, cache, directResult.specs);
         syncNamespaceTools(config, cache, directResult.reservedDirectNames, directResult.activeDirectNames);
         // Pi cannot unregister commands. Wait until cwd is authoritative, and

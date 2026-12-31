@@ -34,7 +34,7 @@ import {
   stableStringify,
 } from "./utils.ts";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
-import { modelInputSchema } from "./tool-arguments.ts";
+import { projectedSchemaFields, projectToolSchema } from "./tool-arguments.ts";
 
 const CACHE_VERSION = 1;
 
@@ -188,7 +188,7 @@ export function outputShapeKey(tool: Pick<CachedTool, "description" | "inputSche
 
 /** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
 export function cachedOutputShapeKey(tool: CachedTool, definition: Pick<ServerEntry, "toolArguments">): string {
-  return outputShapeKey({ ...tool, inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) });
+  return outputShapeKey({ ...tool, inputSchema: projectToolSchema(tool.inputSchema, definition.toolArguments).schema });
 }
 
 /**
@@ -372,7 +372,7 @@ export function reconstructToolMetadata(
       name,
       originalName: tool.name,
       description: tool.description ?? "",
-      ...(tool.inputSchema !== undefined ? { inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) } : {}),
+      ...projectedSchemaFields(tool.inputSchema, definition.toolArguments),
       ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
       ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
       ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),

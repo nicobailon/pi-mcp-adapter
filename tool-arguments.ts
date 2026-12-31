@@ -1,53 +1,32 @@
-import { interpolateEnvVars } from "./utils.ts";
+import type { MetadataCache } from "./metadata-cache.ts";
+import { isServerDisabled, type ServerEntry } from "./types.ts";
+import { getMissingEnvVars, interpolateEnvVars } from "./utils.ts";
 
 /** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
 const COMPOSITION_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas", "dependencies"];
 /** Keywords whose value is a subschema (or a list of them) that applies to the same object. */
 const SUBSCHEMA_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else"];
 
-export type ToolArgumentBinding =
-  | { ok: true; schema: unknown; bound: Record<string, unknown> }
-  | { ok: false; reason: string };
-
-type Projection =
-  | { ok: true; schema: unknown; keys: string[] }
-  | { ok: false; reason: string };
-
 /**
- * Applies a server's `toolArguments` to one tool's input schema. `schema` is what the model sees:
- * the input schema without the bound properties. `bound` holds the values every call sends, only
- * for keys this tool declares, so a tool that doesn't take the key isn't sent it. When a bound
- * key is also used by a composed or conditional part of the schema, the projected schema could
- * not accept the call, so the binding is refused and the caller keeps the raw schema.
+ * One tool's input schema under its server's `toolArguments`. `schema` is what the model sees: the
+ * input schema without `keys`, the bound keys this tool declares, so a tool that doesn't take a key
+ * isn't sent it. When a bound key is also used by a composed or conditional part of the schema,
+ * the projected schema could not accept the call, so the binding is `refused`: the tool keeps its
+ * raw schema and binds nothing.
  */
-export function bindToolArguments(
-  inputSchema: unknown,
-  toolArguments: Record<string, unknown> | undefined,
-  environment: NodeJS.ProcessEnv = process.env,
-): ToolArgumentBinding {
-  const projection = project(inputSchema, toolArguments);
-  if (!projection.ok) return projection;
-  const bound = Object.fromEntries(projection.keys.map((key) => {
-    const value = toolArguments?.[key];
-    return [key, typeof value === "string" ? interpolateEnvVars(value, environment) : value];
-  }));
-  return { ok: true, schema: projection.schema, bound };
+export interface ToolSchemaProjection {
+  schema: unknown;
+  keys: string[];
+  refused?: string;
 }
 
-/** The input schema the model sees for a server's tool: without its bound keys, or unchanged when the binding is refused. */
-export function modelInputSchema(inputSchema: unknown, toolArguments: Record<string, unknown> | undefined): unknown {
-  const projection = project(inputSchema, toolArguments);
-  return projection.ok ? projection.schema : inputSchema;
-}
+export type BoundArguments =
+  | { ok: true; bound: Record<string, unknown> }
+  | { ok: false; message: string };
 
-/** The arguments a call sends: the caller's, with bound values winning. */
-export function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown> {
-  return Object.keys(bound).length === 0 ? args : { ...args, ...bound };
-}
-
-function project(inputSchema: unknown, toolArguments: Record<string, unknown> | undefined): Projection {
+export function projectToolSchema(inputSchema: unknown, toolArguments: Record<string, unknown> | undefined): ToolSchemaProjection {
   const keys = Object.keys(toolArguments ?? {});
-  if (keys.length === 0 || !isRecord(inputSchema)) return { ok: true, schema: inputSchema, keys: [] };
+  if (keys.length === 0 || !isRecord(inputSchema)) return { schema: inputSchema, keys: [] };
 
   // Only the composition keywords are checked; the top-level properties/required are what gets projected.
   const composed = Object.fromEntries(COMPOSITION_KEYWORDS.filter((keyword) => keyword in inputSchema).map((keyword) => [keyword, inputSchema[keyword]]));
@@ -56,13 +35,13 @@ function project(inputSchema: unknown, toolArguments: Record<string, unknown> | 
   const definitions = usesRef ? [inputSchema.$defs, inputSchema.definitions].flatMap((defs) => isRecord(defs) ? Object.values(defs) : []) : [];
   const conflict = keys.find((key) => schemaUses(composed, key) || definitions.some((definition) => schemaUses(definition, key)));
   if (conflict !== undefined) {
-    return { ok: false, reason: `the input schema uses "${conflict}" in a composed or conditional part, so it cannot be bound` };
+    return { schema: inputSchema, keys: [], refused: `its input schema uses "${conflict}" in a composed or conditional part` };
   }
 
   const properties = isRecord(inputSchema.properties) ? inputSchema.properties : {};
   const required = Array.isArray(inputSchema.required) ? inputSchema.required : [];
   const applicable = keys.filter((key) => Object.hasOwn(properties, key) || required.includes(key));
-  if (applicable.length === 0) return { ok: true, schema: inputSchema, keys: [] };
+  if (applicable.length === 0) return { schema: inputSchema, keys: [] };
 
   const projected: Record<string, unknown> = { ...inputSchema };
   if (isRecord(inputSchema.properties)) {
@@ -71,7 +50,68 @@ function project(inputSchema: unknown, toolArguments: Record<string, unknown> | 
   if (Array.isArray(inputSchema.required)) {
     projected.required = required.filter((key) => !applicable.includes(key));
   }
-  return { ok: true, schema: projected, keys: applicable };
+  return { schema: projected, keys: applicable };
+}
+
+/** The `inputSchema` and `boundArguments` fields of a server tool's metadata or direct spec. */
+export function projectedSchemaFields(
+  inputSchema: unknown,
+  toolArguments: Record<string, unknown> | undefined,
+): { inputSchema?: unknown; boundArguments?: string[] } {
+  if (inputSchema === undefined) return {};
+  const { schema, keys } = projectToolSchema(inputSchema, toolArguments);
+  return keys.length > 0 ? { inputSchema: schema, boundArguments: keys } : { inputSchema: schema };
+}
+
+/**
+ * The values a call sends for a tool's bound `keys`, read from the server's config at call time.
+ * A value whose environment variable is unset refuses the call: the key is hidden from the model,
+ * so an empty string sent in its place could never be corrected.
+ */
+export function resolveBoundArguments(
+  serverName: string,
+  toolArguments: Record<string, unknown> | undefined,
+  keys: readonly string[] | undefined,
+  environment: NodeJS.ProcessEnv = process.env,
+): BoundArguments {
+  const bound: Record<string, unknown> = {};
+  for (const key of keys ?? []) {
+    if (!toolArguments || !Object.hasOwn(toolArguments, key)) continue;
+    const value = toolArguments[key];
+    if (typeof value !== "string") {
+      bound[key] = value;
+      continue;
+    }
+    const [missing] = getMissingEnvVars(value, environment);
+    if (missing !== undefined) {
+      return { ok: false, message: `MCP server "${serverName}" binds tool argument "${key}" to environment variable ${missing}, which is not set, so the call was not sent.` };
+    }
+    bound[key] = interpolateEnvVars(value, environment);
+  }
+  return { ok: true, bound };
+}
+
+/** The arguments a call sends: the caller's, with bound values winning. */
+export function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown> {
+  return Object.keys(bound).length === 0 ? args : { ...args, ...bound };
+}
+
+/** The arguments as the model-facing schema sees them: without the bound keys. */
+export function withoutBoundKeys(args: Record<string, unknown>, keys: readonly string[] | undefined): Record<string, unknown> {
+  return keys && keys.length > 0 ? Object.fromEntries(Object.entries(args).filter(([key]) => !keys.includes(key))) : args;
+}
+
+/** One line per enabled server tool whose binding is refused, for the operator. */
+export function toolArgumentIssues(servers: Record<string, ServerEntry>, cache: MetadataCache | null): string[] {
+  const issues: string[] = [];
+  for (const [serverName, definition] of Object.entries(servers)) {
+    if (!definition.toolArguments || isServerDisabled(definition)) continue;
+    for (const tool of cache?.servers[serverName]?.tools ?? []) {
+      const { refused } = projectToolSchema(tool.inputSchema, definition.toolArguments);
+      if (refused) issues.push(`toolArguments of MCP server "${serverName}" are not applied to tool "${tool.name}": ${refused}.`);
+    }
+  }
+  return issues;
 }
 
 /**

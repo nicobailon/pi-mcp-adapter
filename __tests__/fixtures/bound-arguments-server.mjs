@@ -1,0 +1,21 @@
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+
+// One tool that needs a constant `cloudId` on every call; it answers with the arguments it got.
+const server = new Server({ name: "bound-arguments", version: "1.0.0" }, { capabilities: { tools: {} } });
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [{
+    name: "get_issue",
+    inputSchema: {
+      type: "object",
+      properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" } },
+      required: ["cloudId", "issueIdOrKey"],
+      additionalProperties: false,
+    },
+  }],
+}));
+server.setRequestHandler(CallToolRequestSchema, async (request) => ({
+  content: [{ type: "text", text: JSON.stringify(request.params.arguments) }],
+}));
+await server.connect(new StdioServerTransport());

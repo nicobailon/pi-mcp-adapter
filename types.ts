@@ -784,6 +784,8 @@ export interface ToolMetadata {
   outputSchema?: unknown; // Server schema for structuredContent (stored for describe)
   uiStreamMode?: UiStreamMode;
   annotations?: McpToolAnnotations;
+  /** The server's `toolArguments` keys this tool takes; hidden from `inputSchema`, sent with every call. */
+  boundArguments?: string[];
   /** An Executor app tool: the exact path from Executor's `search`, which its `call` takes. `originalName` is the canonical path. */
   executorPath?: string;
 }
@@ -817,6 +819,8 @@ export interface DirectToolSpec {
   resourceUri?: string;
   uiResourceUri?: string;
   uiStreamMode?: UiStreamMode;
+  /** The server's `toolArguments` keys this tool takes; hidden from `inputSchema`, sent with every call. */
+  boundArguments?: string[];
   /** An Executor app tool: the exact path from Executor's `search`, which its `call` takes. `originalName` is the canonical path. */
   executorPath?: string;
 }

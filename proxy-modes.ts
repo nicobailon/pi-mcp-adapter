@@ -18,6 +18,7 @@ import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, res
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
+import { resolveBoundArguments, withBoundArguments, withoutBoundKeys } from "./tool-arguments.ts";
 import { backgroundTaskHandle } from "./task-jobs.ts";
 import { callToolAnsweringExecutorPauses, isExecutorConnection } from "./executor-pauses.ts";
 import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText, unwrapExecutorCallResult } from "./executor-app-tools.ts";
@@ -1773,7 +1774,16 @@ export async function executeCall(
   }
 
   const normalizedArgs = toolMeta.resourceUri ? args ?? {} : normalizeToolArguments(args);
-  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, normalizedArgs);
+  const binding = resolveBoundArguments(serverName, state.config.mcpServers[serverName]?.toolArguments, toolMeta.boundArguments);
+  if (!binding.ok) {
+    return {
+      content: [{ type: "text" as const, text: binding.message }],
+      details: { mode: "call", error: "call_failed", ...callIdentity, message: binding.message },
+    };
+  }
+  const sentArgs = withBoundArguments(normalizedArgs, binding.bound);
+  // Checked against the schema the model sees, which hides the bound keys.
+  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutBoundKeys(sentArgs, toolMeta.boundArguments));
   if (validationError) {
     const schemaText = `\n\nExpected parameters:\n${formatSchema(toolMeta.inputSchema)}`;
     const guarded = await guardMcpOutput(
@@ -1794,6 +1804,7 @@ export async function executeCall(
     state.manager.incrementInFlight(serverName);
     let handedOff: ProxyToolResult | undefined;
     try {
+      // The nested leg binds the values itself, so they stay out of the nested call's recorded arguments.
       handedOff = await handOff({ serverName, toolMeta, args: normalizedArgs, callIdentity });
     } finally {
       state.manager.decrementInFlight(serverName);
@@ -1853,7 +1864,7 @@ export async function executeCall(
       state,
       serverName,
       toolMeta,
-      normalizedArgs,
+      sentArgs,
       ownedSignal,
       origin ?? (toolMeta.resourceUri ? "resource" : "proxy"),
     );
@@ -1898,7 +1909,7 @@ export async function executeCall(
       ? await maybeStartUiSession(state, {
           serverName,
           toolName: toolMeta.originalName,
-          toolArgs: normalizedArgs,
+          toolArgs: sentArgs,
           uiResourceUri,
           ...(toolMeta.uiStreamMode !== undefined ? { streamMode: toolMeta.uiStreamMode } : {}),
           ...(signal ? { signal } : {}),
@@ -1909,8 +1920,8 @@ export async function executeCall(
     const requestMeta = withToolCallIdMeta(uiSession?.requestMeta, toolCallId);
     const recordOutput = observedOutputRecorder(state, serverName, toolMeta.originalName);
     const callParams = toolMeta.executorPath !== undefined
-      ? executorCallParams(toolMeta.executorPath, normalizedArgs)
-      : { name: toolMeta.originalName, arguments: normalizedArgs };
+      ? executorCallParams(toolMeta.executorPath, sentArgs)
+      : { name: toolMeta.originalName, arguments: sentArgs };
     // A delivered task result names its call in details.task instead of the call identity.
     const renderResult = async (
       result: Record<string, unknown>,

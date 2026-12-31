@@ -22,6 +22,7 @@ import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText
 import { observedOutputRecorder } from "./output-shape.ts";
 import { approvalBlockedResult, ensureToolCallApproved, type ToolCallApprovalResult } from "./tool-approval.ts";
 import { getInputRequiredNeedsUiDetails } from "./errors.ts";
+import { resolveBoundArguments, withBoundArguments } from "./tool-arguments.ts";
 
 type ClientCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
 type ClientReadResourceResult = Awaited<ReturnType<Client["readResource"]>>;
@@ -161,6 +162,14 @@ export function createDirectToolExecutor(
       };
     }
 
+    const binding = resolveBoundArguments(spec.serverName, definition?.toolArguments, spec.boundArguments);
+    if (!binding.ok) {
+      return {
+        content: [{ type: "text" as const, text: binding.message }],
+        details: { error: "call_failed", server: spec.serverName, message: binding.message },
+      };
+    }
+
     const ownedSignal = combineAbortSignals(state.owner?.signal, signal);
     throwIfAborted(ownedSignal);
     let connected = await lazyConnect(state, spec.serverName, ownedSignal);
@@ -206,7 +215,7 @@ export function createDirectToolExecutor(
       };
     }
 
-    const normalizedParams = spec.resourceUri ? params : normalizeToolArguments(params);
+    const normalizedParams = withBoundArguments(spec.resourceUri ? params : normalizeToolArguments(params), binding.bound);
     // The spec is fixed at registration; approval must see the hints the server advertises now.
     const annotations = spec.resourceUri
       ? undefined
