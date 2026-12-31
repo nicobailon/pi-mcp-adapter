@@ -266,7 +266,7 @@ describe("mcp-auth-flow explicit auth", () => {
     await expect(completeAuthFromInput(
       "rfc9207-mismatch",
       `code=auth-code&state=${oauthState}&iss=${encodeURIComponent("https://attacker.example.com")}`,
-    )).rejects.toThrow("does not match the discovered issuer");
+    )).rejects.toThrow('issuer "https://attacker.example.com" does not match the discovered issuer "https://auth.example.com"');
 
     expect(mocks.sdkAuth).toHaveBeenCalledTimes(1);
     expect(hasPendingAuth("rfc9207-mismatch")).toBe(false);
