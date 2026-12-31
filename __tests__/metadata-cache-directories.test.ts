@@ -40,16 +40,20 @@ describe("metadata cache across session directories", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  const start = (directory: string) => initializeMcp(
+    { getFlag: vi.fn() } as any,
+    { cwd: join(root, directory), hasUI: false, mode: "print", signal: new AbortController().signal } as any,
+    undefined,
+    { config: { mcpServers } },
+  );
+  const requiredOf = (state: Awaited<ReturnType<typeof start>>) =>
+    (state.toolMetadata.get("index")?.[0]?.inputSchema as { required?: string[] } | undefined)?.required;
+
   // One session: what it starts with from the cache and which servers it connected at startup.
   const session = async (directory: string, use: string[] = []) => {
     connected = [];
-    const state = await initializeMcp(
-      { getFlag: vi.fn() } as any,
-      { cwd: join(root, directory), hasUI: false, mode: "print", signal: new AbortController().signal } as any,
-      undefined,
-      { config: { mcpServers } },
-    );
-    const required = (state.toolMetadata.get("index")?.[0]?.inputSchema as { required?: string[] } | undefined)?.required;
+    const state = await start(directory);
+    const required = requiredOf(state);
     const startupConnects = [...connected];
     for (const name of use) await executeConnect(state, name);
     await state.owner.stop("test cleanup");
@@ -69,6 +73,20 @@ describe("metadata cache across session directories", () => {
     // A failed discovery in one directory is remembered there and leaves the other directories' listings.
     expect(await session("broken")).toEqual({ required: undefined, startupConnects: ["index"] });
     expect(await session("broken")).toEqual({ required: undefined, startupConnects: [] });
+    expect(await session("indexed")).toEqual({ required: ["query"], startupConnects: [] });
+    expect(await session("unindexed")).toEqual({ required: ["query", "projectPath"], startupConnects: [] });
+  }, 30_000);
+
+  it("files a session's listing under its own directory while another session in the process is elsewhere", async () => {
+    await session("unindexed");
+    await session("indexed", ["index"]);
+
+    const unindexed = await start("unindexed");
+    const indexed = await start("indexed");
+    // The older session reconnects after the newer one started in another directory.
+    await executeConnect(unindexed, "index");
+    await Promise.all([unindexed.owner.stop("test cleanup"), indexed.owner.stop("test cleanup")]);
+
     expect(await session("indexed")).toEqual({ required: ["query"], startupConnects: [] });
     expect(await session("unindexed")).toEqual({ required: ["query", "projectPath"], startupConnects: [] });
   }, 30_000);

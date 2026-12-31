@@ -839,7 +839,7 @@ async function findExecutorAppToolAfterRepage(
 ): Promise<{ server: string; tool: ToolMetadata } | undefined> {
   const path = canonicalPath(toolName);
   if (!path.includes(".")) return undefined;
-  const readCache = cacheReader();
+  const readCache = cacheReader(state.cwd);
   const isExecutorServer = (name: string) => {
     if (state.toolMetadata.get(name)?.some(tool => tool.executorPath !== undefined)) return true;
     const connection = state.manager.getConnection(name);

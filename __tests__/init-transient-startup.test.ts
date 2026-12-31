@@ -27,7 +27,6 @@ vi.mock("../metadata-cache.ts", () => ({
   serializePrompts: vi.fn(() => []),
   serializeResources: vi.fn(() => []),
   serializeTools: vi.fn(() => []),
-  setMetadataCacheDirectory: vi.fn(),
 }));
 
 function http503(): SdkHttpError {

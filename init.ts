@@ -23,7 +23,6 @@ import {
   serializePrompts,
   serializeResources,
   serializeTools,
-  setMetadataCacheDirectory,
   withSessionMetadata,
   type MetadataCache,
   type ServerCacheEntry,
@@ -134,7 +133,6 @@ export async function initializeMcp(
     : options.configPath ?? (pi.getFlag("mcp-config") as string | undefined);
   const projectServersFlag = options.config !== undefined ? undefined : pi.getFlag("mcp-project-servers");
   const cwd = ctx.cwd;
-  setMetadataCacheDirectory(cwd);
   const hasUI = ctx.hasUI;
   const mode = ctx.mode;
   const rawUi = hasUI ? ctx.ui : undefined;
@@ -238,6 +236,7 @@ export async function initializeMcp(
   const state: McpExtensionState = {
     owner,
     manager,
+    cwd,
     lifecycle,
     toolMetadata,
     directToolCounts,
@@ -345,7 +344,7 @@ export async function initializeMcp(
   const idleSetting = typeof config.settings?.idleTimeout === "number" ? config.settings.idleTimeout : 10;
   lifecycle.setGlobalIdleTimeout(idleSetting);
 
-  const cache = serverEntries.length > 0 ? loadMetadataCache() : null;
+  const cache = serverEntries.length > 0 ? loadMetadataCache(cwd) : null;
   const needsDiscovery = new Set<string>();
   // Servers in needsDiscovery only for their Executor app catalog: their cached listing is valid.
   const catalogDiscovery = new Set<string>();
@@ -449,10 +448,10 @@ export async function initializeMcp(
     }
     // Mark a failed discovery so later sessions skip this config; transient outages stay unmarked.
     if (!error || transient || !needsDiscovery.has(name) || catalogDiscovery.has(name)) return [];
-    const marker = failedDiscoveryEntry(definition);
+    const marker = failedDiscoveryEntry(definition, cwd);
     return marker ? [[name, marker]] : [];
   });
-  if (captured.length > 0) saveMetadataCache({ version: 1, servers: Object.fromEntries(captured) }, { startupSnapshot: cache?.servers ?? {} });
+  if (captured.length > 0) saveMetadataCache({ version: 1, servers: Object.fromEntries(captured) }, { startupSnapshot: cache?.servers ?? {}, sessionDirectory: cwd });
 
   const startupKnownMetadata = new Map<string, ToolMetadata[]>();
   for (const { name, definition, connection } of results) {
@@ -544,7 +543,7 @@ export async function initializeMcp(
 
   const envDirect = process.env.MCP_DIRECT_TOOLS;
   if (envDirect !== "__none__") {
-    const currentCache = loadMetadataCache();
+    const currentCache = loadMetadataCache(cwd);
     const envDirectToolOverride = envDirect?.split(",").map(selector => selector.trim()).filter(Boolean);
     const missingCacheServers = getMissingConfiguredDirectToolServers(config, currentCache, envDirectToolOverride);
 
@@ -729,8 +728,8 @@ export function updateMetadataCache(
 ): void {
   const connection = state.manager.getConnection(serverName);
   if (!connection || connection.status !== "connected") return;
-  const entry = captureMetadata(state, serverName, connection, loadMetadataCache);
-  if (entry) saveMetadataCache({ version: 1, servers: { [serverName]: entry } });
+  const entry = captureMetadata(state, serverName, connection, () => loadMetadataCache(state.cwd));
+  if (entry) saveMetadataCache({ version: 1, servers: { [serverName]: entry } }, { sessionDirectory: state.cwd });
   const metadata = state.toolMetadata?.get(serverName);
   if (metadata) state.toolMetadata.set(serverName, withExecutorAppMetadata(state, serverName, metadata));
 }
@@ -746,7 +745,7 @@ function withExecutorAppMetadata(state: McpExtensionState, serverName: string, m
   // The cross-server selector index the cached path uses, so both keep the same app tools.
   const hasToolFilters = (Array.isArray(definition.includeTools) && definition.includeTools.length > 0)
     || (Array.isArray(definition.excludeTools) && definition.excludeTools.length > 0);
-  const cache = hasToolFilters ? withSessionMetadata(loadMetadataCache(), state.config, state.sessionMetadata) : null;
+  const cache = hasToolFilters ? withSessionMetadata(loadMetadataCache(state.cwd), state.config, state.sessionMetadata) : null;
   const selectorIndex = cache
     ? createCachedToolSelectorCandidateIndex(state.config.mcpServers, cache, state.config.settings?.toolPrefix ?? "server")
     : undefined;
@@ -796,7 +795,7 @@ function captureMetadata(
   // A reconnect keeps the Executor app catalog this session or a valid cache entry already has.
   const executorApps = sessionFallback?.executorApps
     ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.executorApps : undefined);
-  const listedIn = listingDirectory(definition);
+  const listedIn = listingDirectory(definition, state.cwd);
   const entry: ServerCacheEntry = {
     configHash,
     tools,
@@ -899,7 +898,7 @@ export function refreshExecutorCatalog(state: McpExtensionState, serverName: str
       if (signal.aborted) return;
       const current = state.sessionMetadata?.get(serverName);
       if (!current || current.configHash !== entry.configHash) return;
-      if (current.cacheScope !== "private" && current.ttlMs !== 0) saveExecutorCatalog(serverName, current.configHash, catalog);
+      if (current.cacheScope !== "private" && current.ttlMs !== 0) saveExecutorCatalog(serverName, current.configHash, catalog, state.cwd);
       state.sessionMetadata!.set(serverName, { ...current, executorApps: catalog });
       setExecutorCatalogNotes(state, serverName, unavailableAppNotes(serverName, catalog.unavailableApps));
       const metadata = state.toolMetadata.get(serverName);
@@ -941,7 +940,7 @@ export function cacheExecutorSignature(state: McpExtensionState, serverName: str
   if (!entry || !catalog) return;
   const next = { ...catalog, tools: catalog.tools.map(tool => tool.path === path ? { ...tool, signature } : tool) };
   state.sessionMetadata!.set(serverName, { ...entry, executorApps: next });
-  if (entry.cacheScope !== "private" && entry.ttlMs !== 0) saveExecutorSignature(serverName, entry.configHash, path, signature);
+  if (entry.cacheScope !== "private" && entry.ttlMs !== 0) saveExecutorSignature(serverName, entry.configHash, path, signature, state.cwd);
 }
 
 export function flushMetadataCache(state: McpExtensionState): void {
@@ -1070,10 +1069,10 @@ function planServerMetadata(entry: ServerCacheEntry | undefined, definition: Ser
 }
 
 /** The cache marker that makes later sessions skip discovering a config that failed it. */
-function failedDiscoveryEntry(definition: ServerEntry): ServerCacheEntry | undefined {
+function failedDiscoveryEntry(definition: ServerEntry, sessionDirectory: string): ServerCacheEntry | undefined {
   const configHash = tryComputeServerHash(definition);
   if (!configHash) return undefined;
-  const listedIn = listingDirectory(definition);
+  const listedIn = listingDirectory(definition, sessionDirectory);
   return { configHash, tools: [], resources: [], discoveryFailed: true, cachedAt: Date.now(), ...(listedIn !== undefined ? { listedIn } : {}) };
 }
 
@@ -1084,7 +1083,7 @@ function failedDiscoveryEntry(definition: ServerEntry): ServerCacheEntry | undef
 export async function loadAddedServerMetadata(state: McpExtensionState, serverName: string): Promise<void> {
   const definition = state.config.mcpServers[serverName];
   if (!definition || isServerDisabled(definition)) return;
-  const cache = loadMetadataCache();
+  const cache = loadMetadataCache(state.cwd);
   const entry = cache?.servers?.[serverName];
   const plan = planServerMetadata(entry, definition);
   if (entry && (plan === "cached" || plan === "catalog")) {
@@ -1096,9 +1095,9 @@ export async function loadAddedServerMetadata(state: McpExtensionState, serverNa
   let failure: unknown;
   await lazyConnect(state, serverName, undefined, (error) => { failure = error; });
   if (failure === undefined || isAbortError(failure) || isTransientHttpConnectError(failure)) return;
-  const marker = failedDiscoveryEntry(definition);
+  const marker = failedDiscoveryEntry(definition, state.cwd);
   // Written only if no other session changed the entry since it was read.
-  if (marker) saveMetadataCache({ version: 1, servers: { [serverName]: marker } }, { startupSnapshot: cache?.servers ?? {} });
+  if (marker) saveMetadataCache({ version: 1, servers: { [serverName]: marker } }, { startupSnapshot: cache?.servers ?? {}, sessionDirectory: state.cwd });
 }
 
 function getEffectiveIdleTimeoutMinutes(state: McpExtensionState, serverName: string): number {
