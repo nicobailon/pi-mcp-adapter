@@ -69,6 +69,12 @@ export declare class McpOAuthProvider implements OAuthClientProvider {
     constructor(serverName: string, serverUrl: string, config: McpOAuthConfig, callbacks: McpOAuthCallbacks, storageOptions?: AuthStorageOptions, runtimeSignal?: AbortSignal | undefined, initialState?: string, authority?: OAuthAuthority);
     setAuthFetch(fetchFn: OAuthFetch): void;
     private get usesClientCredentials();
+    /**
+     * Outside a sign-in the user started, the authorization fallback after a
+     * failed refresh refuses anyway. Registering a client there would only
+     * overwrite the saved one, which the saved refresh token belongs to.
+     */
+    private get mayReplaceClient();
     private get discoveredIssuer();
     /** Whether the authorization server discovered in this flow advertises Client ID Metadata Documents. */
     get supportsClientMetadataDocument(): boolean;
