@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { tmpdir } from "node:os";
@@ -113,6 +113,7 @@ describe("encrypted OAuth credential file store", () => {
     agentDir = mkdtempSync(join(tmpdir(), "pi-mcp-encrypted-auth-"));
     process.env.PI_CODING_AGENT_DIR = agentDir;
     process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY = key;
+    delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE;
     process.env.PI_MCP_ADAPTER_TEST_AUTH_STORE = "unavailable";
     options = getAuthStorageOptions(undefined, process.cwd(), "encrypted-file");
     resetTestAuthSecretStore();
@@ -185,6 +186,23 @@ describe("encrypted OAuth credential file store", () => {
     process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE = keyFile;
     resetAuthEntryCache();
     expect(getAuthEntry("key-file", options)?.tokens?.accessToken).toBe("secret");
+  });
+
+  it.skipIf(process.platform === "win32")("accepts a group-readable key file only when another user owns it", () => {
+    const keyFile = join(agentDir, "credential.key");
+    writeFileSync(keyFile, key);
+    chmodSync(keyFile, 0o440);
+    delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY;
+    process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE = keyFile;
+    expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("unavailable");
+    const getuid = vi.spyOn(process, "getuid").mockReturnValue(lstatSync(keyFile).uid + 1);
+    try {
+      expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("absent");
+      chmodSync(keyFile, 0o444);
+      expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("unavailable");
+    } finally {
+      getuid.mockRestore();
+    }
   });
 
   it("refuses an unusable key file or a key set both ways", () => {
