@@ -10,7 +10,7 @@ import readline from "node:readline";
 // "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "late" marks the listing valid for a minute
 // and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
-// "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists.
+// "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -79,7 +79,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         serverInfo: { name: "skills-fixture", version: "1.0.0" },
       } });
     case "tools/list":
-      return send({ id, result: { tools: mode.startsWith("list-") || lateTool ? [{ name: "echo", inputSchema: { type: "object" } }] : [] } });
+      return send({ id, result: { tools: mode.startsWith("list-") || lateTool ? [{ name: lateTool ? "added" : "echo", inputSchema: { type: "object" } }]
+        : process.env.SKILLS_TOOL ? [{ name: process.env.SKILLS_TOOL, description: "Notes on a review", inputSchema: { type: "object" } }] : [] } });
     case "resources/list":
       return send({ id, result: { resources: [] } });
     case "skills/list":
