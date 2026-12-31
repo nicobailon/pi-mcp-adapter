@@ -117,6 +117,25 @@ describe("server-wide runtime approval", () => {
     expect(state.approvedServers?.size).toBe(0);
   });
 
+  it.each(["dialog", "broker"])("lets a session yes from the %s answered after a branch change run only that call", async asker => {
+    const { state, select, persist } = fixture();
+    let answer!: (value: string) => void;
+    let asked!: () => void;
+    const open = new Promise<void>(done => { asked = done; });
+    const ask = () => { asked(); return new Promise<string>(done => { answer = done; }); };
+    if (asker === "broker") state.approvalEvents = { emit: (_channel: string, request: McpToolApprovalRequest) => request.claim(ask) } as never;
+    else select.mockImplementationOnce(ask);
+    const pending = approve(state);
+    await open;
+    restoreSessionApprovalState(state, []);
+    answer(asker === "broker" ? "allow_for_session" : "Allow for session");
+    expect(await pending).toEqual({ ok: true });
+    state.approvalEvents = undefined;
+    select.mockResolvedValue("Deny");
+    expect(await approve(state)).toMatchObject({ ok: false, reason: "denied" });
+    expect(persist).not.toHaveBeenCalled();
+  });
+
   it("does not reuse broad grants from stopped runtimes", async () => {
     const { state } = fixture();
     await approve(state);

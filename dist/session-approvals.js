@@ -158,10 +158,9 @@ export function getServerApprovalIdentity(state, serverName) {
     };
 }
 export function restoreSessionApprovalState(state, branchEntries) {
-    const approvedToolCalls = state.approvedToolCalls ??= new Map();
-    approvedToolCalls.clear();
-    // Replace the map so an approval dialog opened on the old branch cannot grant
-    // server-wide authority after navigation, resume, or session replacement.
+    // Replace the maps so an approval question asked on the old branch cannot leave
+    // a grant on this one after navigation, resume, or session replacement.
+    const approvedToolCalls = state.approvedToolCalls = new Map();
     state.approvedServers = new Map();
     state.consentManager.clear();
     state.skillServers = new Set();
