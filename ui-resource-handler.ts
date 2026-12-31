@@ -47,7 +47,7 @@ export class UiResourceHandler {
       }
       if (config) {
         this.manager.touch(serverName);
-        this.manager.incrementInFlight(serverName);
+        const release = this.manager.startInFlight(serverName);
         try {
           result = await withSessionRecovery(
             {
@@ -67,7 +67,7 @@ export class UiResourceHandler {
             },
           );
         } finally {
-          this.manager.decrementInFlight(serverName);
+          release();
           this.manager.touch(serverName);
         }
       } else {

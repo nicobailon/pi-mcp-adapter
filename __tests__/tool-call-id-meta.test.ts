@@ -16,8 +16,7 @@ function connectedState(client: Record<string, unknown>) {
     manager: {
       getConnection: vi.fn(() => ({ status: "connected", client, tools: [], resources: [] })),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     },
     toolMetadata: new Map([["demo", [{ name: "demo_search", originalName: "search", description: "Search" }]]]),

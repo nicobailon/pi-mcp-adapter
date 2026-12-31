@@ -165,8 +165,7 @@ function createIntegrationManager(): McpServerManager {
       tools: toolDefinitions,
     }),
     touch: vi.fn(),
-    incrementInFlight: vi.fn(),
-    decrementInFlight: vi.fn(),
+    startInFlight: vi.fn(() => vi.fn()),
     readResource: vi.fn().mockResolvedValue({
       contents: [
         {
@@ -350,9 +349,9 @@ describe("MCP UI Integration", () => {
         browser.callTool("save_file"),
       ]);
 
-      // Both should have incremented/decremented
-      expect(manager.incrementInFlight).toHaveBeenCalledTimes(2);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(2);
+      // Both should have started and released their count
+      expect(manager.startInFlight).toHaveBeenCalledTimes(2);
+      for (const { value: release } of manager.startInFlight.mock.results) expect(release).toHaveBeenCalledTimes(1);
     });
   });
 

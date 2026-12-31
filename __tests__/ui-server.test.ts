@@ -134,8 +134,7 @@ function createMockManager(overrides: Partial<McpServerManager> = {}): McpServer
       tools: [{ name: "some_tool" }],
     }),
     touch: vi.fn(),
-    incrementInFlight: vi.fn(),
-    decrementInFlight: vi.fn(),
+    startInFlight: vi.fn(() => () => {}),
     readResource: vi.fn(),
     getRequestOptions: vi.fn().mockReturnValue(undefined),
     ...overrides,
@@ -1313,7 +1312,8 @@ describe("UiServer", () => {
     });
 
     it("tracks in-flight requests", async () => {
-      const manager = createMockManager();
+      const release = vi.fn();
+      const manager = createMockManager({ startInFlight: vi.fn(() => release) });
       handle = await startUiServer(createServerOptions({ manager }));
 
       await request(`http://localhost:${handle.port}/proxy/tools/call`, {
@@ -1324,8 +1324,8 @@ describe("UiServer", () => {
         },
       });
 
-      expect(manager.incrementInFlight).toHaveBeenCalledWith("test-server");
-      expect(manager.decrementInFlight).toHaveBeenCalledWith("test-server");
+      expect(manager.startInFlight).toHaveBeenCalledWith("test-server");
+      expect(release).toHaveBeenCalledTimes(1);
       expect(manager.touch).toHaveBeenCalled();
     });
   });

@@ -19,7 +19,6 @@ vi.mock("../server-manager.ts", () => ({
     this.getConnection = vi.fn();
     this.getAllConnections = vi.fn(() => new Map());
     this.getRequestOptions = vi.fn();
-    this.decrementInFlight = vi.fn();
     this.touch = vi.fn();
   }),
 }));
@@ -62,7 +61,7 @@ describe("background MCP tasks in initializeMcp", () => {
     const { execution, finish } = runningTask();
 
     const done = state.backgroundTasks!.start({
-      server: "demo", tool: "build", taskId: "t-1", execution, render: async () => ({ content: [], details: {} }),
+      server: "demo", tool: "build", taskId: "t-1", execution, release: () => {}, render: async () => ({ content: [], details: {} }),
     });
     expect(setStatus).toHaveBeenLastCalledWith("mcp", "🔌 MCP: 0 servers enabled (1 disabled) · 1 MCP task");
 
@@ -95,7 +94,7 @@ describe("background MCP tasks in initializeMcp", () => {
       handoff: async (persist: (ref: typeof reference) => void) => persist(reference),
       result: async () => ({ status: "failed" }),
     };
-    const done = state.backgroundTasks!.start({ server: "demo", tool: "build", taskId: "t-1", execution: execution as any, render, guard });
+    const done = state.backgroundTasks!.start({ server: "demo", tool: "build", taskId: "t-1", execution: execution as any, release: () => {}, render, guard });
 
     await state.backgroundTasks!.handOffForShutdown();
     await done;
@@ -136,8 +135,7 @@ describe("background MCP tasks in initializeMcp", () => {
       getConnection: vi.fn(() => undefined),
       connect: vi.fn(async () => ({ status: "needs-auth" })),
       getRequestOptions: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       touch: vi.fn(),
     };
     const state = { config: { mcpServers: { demo: { url: "https://demo.test/mcp" } }, settings: {} }, manager, failureTracker: new Map() };
@@ -150,7 +148,7 @@ describe("background MCP tasks in initializeMcp", () => {
       { type: "text", text: "MCP task t-1 (demo/build) outcome unknown." },
       { type: "text", text: 'Could not reach "demo". Calling the tool again may repeat the work.' },
     ]);
-    expect(manager.incrementInFlight).not.toHaveBeenCalled();
+    expect(manager.startInFlight).not.toHaveBeenCalled();
   });
 
   it("waits for keep-alive convergence before reporting message delivery", async () => {
