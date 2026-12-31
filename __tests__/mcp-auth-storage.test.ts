@@ -198,8 +198,10 @@ describe("encrypted OAuth credential file store", () => {
     const getuid = vi.spyOn(process, "getuid").mockReturnValue(lstatSync(keyFile).uid + 1);
     try {
       expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("absent");
-      chmodSync(keyFile, 0o444);
-      expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("unavailable");
+      for (const mode of [0o444, 0o460]) {
+        chmodSync(keyFile, mode);
+        expect(inspectAuthForUrl("credential", SERVER_URL, options)).toMatchObject({ message: expect.stringMatching(/other users can access/) });
+      }
     } finally {
       getuid.mockRestore();
     }

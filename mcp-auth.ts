@@ -395,7 +395,7 @@ function readEncryptedFileKeyFile(path: string): Buffer {
     const stat = statSync(path);
     if (!stat.isFile()) throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} must name a regular file`);
     // systemd gives a service's user access through an ACL on a file root owns, which shows up as a group read bit.
-    const sharedBits = stat.uid === process.getuid?.() ? 0o077 : 0o007;
+    const sharedBits = stat.uid === process.getuid?.() ? 0o077 : 0o027;
     if (process.platform !== 'win32' && (stat.mode & sharedBits) !== 0) {
       throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} names a file that other users can access; make it readable only by you (chmod 600)`);
     }

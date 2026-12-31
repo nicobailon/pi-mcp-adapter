@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- If you keep sign-ins in the encrypted file store (`settings.oauthCredentialStore: "encrypted-file"`), you can now give the adapter its key through a file instead of an environment variable: set `PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE` to the absolute path of a file that only you can read, such as a systemd credential. Before, the key had to be in `PI_MCP_ADAPTER_OAUTH_FILE_KEY`, so every shell command and stdio MCP server Pi started inherited it. If both are set, or the file is missing, readable by other users, or doesn't hold a valid key, no sign-ins are read or saved and the message says which of these is wrong. Thanks to [@runforfifty](https://github.com/runforfifty) for [#997](https://github.com/nicobailon/pi-mcp-adapter/issues/997).
+- If you keep sign-ins in the encrypted file store (`settings.oauthCredentialStore: "encrypted-file"`), you can now give the adapter its key through a file instead of an environment variable: set `PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE` to the absolute path of a private file, such as a systemd credential. Before, the key had to be in `PI_MCP_ADAPTER_OAUTH_FILE_KEY`, so every shell command and stdio MCP server Pi started inherited it. If both are set, or the file is missing, open to other users, or doesn't hold a valid key, no sign-ins are read or saved and the message says which of these is wrong. Thanks to [@runforfifty](https://github.com/runforfifty) for [#997](https://github.com/nicobailon/pi-mcp-adapter/issues/997).
 
 ### Changed
 
