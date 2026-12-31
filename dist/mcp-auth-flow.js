@@ -343,6 +343,28 @@ export function explainRegistrationRejection(error, serverUrl) {
         : "This server only accepts pre-registered OAuth clients. If the provider gave you a client ID, set oauth.clientId (and oauth.clientSecret if required) for this server.";
     return new Error(`${error.message}. ${hint}`, { cause: error });
 }
+// registerClient in @modelcontextprotocol/client throws a plain Error with this text
+// when the authorization server metadata has no registration_endpoint.
+const NO_REGISTRATION_ENDPOINT = "Incompatible auth server: does not support dynamic client registration";
+/** The explained form of NO_REGISTRATION_ENDPOINT, so connect errors keep it instead of probing the endpoint. */
+export class MissingRegistrationEndpointError extends Error {
+}
+/**
+ * Names the ways to connect when the authorization server can't register Pi as a client.
+ * Returns undefined for any other error.
+ */
+export function explainMissingRegistrationEndpoint(error, provider) {
+    if (!(error instanceof Error) || error.message !== NO_REGISTRATION_ENDPOINT)
+        return undefined;
+    const exits = [
+        "If the provider gave you a client ID, set oauth.clientId (and oauth.clientSecret if required) for this server.",
+        "To use the server's API key instead, send it with headers, bearerToken or bearerTokenEnv.",
+    ];
+    if (provider?.supportsClientMetadataDocument) {
+        exits.unshift("It accepts a client metadata document: set oauth.clientMetadataUrl to the HTTPS URL of one you host.");
+    }
+    return new MissingRegistrationEndpointError(`${error.message}: this server's sign-in can't register Pi as a client. ${exits.join(" ")}`, { cause: error });
+}
 /**
  * Start OAuth authentication flow for a server.
  * Returns the authorization URL when browser authorization is required.
@@ -359,8 +381,10 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
     const signal = combineAbortSignals(runtime.signal, options.signal);
     const generation = runtimeState.generation;
     throwIfAborted(signal);
-    const explainRejection = (error) => {
-        throw error instanceof RegistrationRejectedError ? explainRegistrationRejection(error, serverUrl) : error;
+    const explainRejection = (error, provider) => {
+        if (error instanceof RegistrationRejectedError)
+            throw explainRegistrationRejection(error, serverUrl);
+        throw explainMissingRegistrationEndpoint(error, provider) ?? error;
     };
     if (config.grantType === "client_credentials") {
         const storedAuth = await getAuthForUrl(serverName, serverUrl, authStorageOptions);
@@ -382,7 +406,8 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
             const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config);
             authority();
             throwIfAborted(signal);
-            const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal);
+            const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+                .catch(error => explainRejection(error, authProvider)), signal);
             authority();
             throwIfAborted(signal);
             if (result !== "AUTHORIZED") {
@@ -474,7 +499,8 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
         const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config);
         authority();
         throwIfAborted(signal);
-        const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal);
+        const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+            .catch(error => explainRejection(error, authProvider)), signal);
         authority();
         throwIfAborted(signal);
         if (result === "AUTHORIZED") {

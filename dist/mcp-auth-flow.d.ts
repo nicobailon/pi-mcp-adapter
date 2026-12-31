@@ -4,7 +4,7 @@
  * High-level OAuth flow management using the MCP SDK's built-in auth functions.
  */
 import { RegistrationRejectedError } from "@modelcontextprotocol/client";
-import { type McpOAuthConfig } from "./mcp-oauth-provider.ts";
+import { McpOAuthProvider, type McpOAuthConfig } from "./mcp-oauth-provider.ts";
 import { type AuthStorageOptions, type OAuthAuthority, type StoredTokens } from "./mcp-auth.ts";
 import { type ServerEntry } from "./types.ts";
 /** Auth status for a server */
@@ -30,6 +30,14 @@ export declare function hasPendingAuth(serverName: string, options?: AuthStorage
  */
 export declare function extractOAuthConfig(definition: ServerEntry): McpOAuthConfig;
 export declare function explainRegistrationRejection(error: RegistrationRejectedError, serverUrl: string): Error;
+/** The explained form of NO_REGISTRATION_ENDPOINT, so connect errors keep it instead of probing the endpoint. */
+export declare class MissingRegistrationEndpointError extends Error {
+}
+/**
+ * Names the ways to connect when the authorization server can't register Pi as a client.
+ * Returns undefined for any other error.
+ */
+export declare function explainMissingRegistrationEndpoint(error: unknown, provider: McpOAuthProvider | undefined): MissingRegistrationEndpointError | undefined;
 /**
  * Start OAuth authentication flow for a server.
  * Returns the authorization URL when browser authorization is required.

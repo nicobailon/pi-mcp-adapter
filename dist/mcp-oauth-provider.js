@@ -230,6 +230,10 @@ export class McpOAuthProvider {
         return this.flowDiscoveryState?.authorizationServerMetadata?.issuer
             ?? this.flowDiscoveryState?.authorizationServerUrl;
     }
+    /** Whether the authorization server discovered in this flow advertises Client ID Metadata Documents. */
+    get supportsClientMetadataDocument() {
+        return this.flowDiscoveryState?.authorizationServerMetadata?.client_id_metadata_document_supported === true;
+    }
     deactivate() {
         this.active = false;
         this.invalidatedAccessToken = undefined;
