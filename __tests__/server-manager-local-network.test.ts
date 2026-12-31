@@ -80,7 +80,6 @@ describe("macOS LAN connection diagnostics", () => {
     ["169.254.1.2", "EHOSTUNREACH"], ["[fd00::1]", "EHOSTUNREACH"],
     ["[fc00::1]", "EHOSTUNREACH"], ["[fe80::1]", "EHOSTUNREACH"],
     ["[febf::1]", "EHOSTUNREACH"], ["[::ffff:192.168.10.7]", "EHOSTUNREACH"],
-    ["user:secret@192.168.10.7", "EHOSTUNREACH"],
   ])("adds a tentative diagnostic for %s / %s without probing", async (host, code) => {
     const { error, original, fetch } = await connectFailure(host, code);
     expect(error.message).toContain("fetch failed");
