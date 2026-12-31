@@ -262,7 +262,7 @@ it("names the ways to connect when the auth server has no registration endpoint"
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
   const definition = { url: `${origin}/mcp`, auth: "oauth" as const };
-  const explained = /does not support dynamic client registration: .*set oauth\.clientMetadataUrl.*oauth\.clientId.*headers, bearerToken or bearerTokenEnv\.$/;
+  const explained = /does not support dynamic client registration: .*set oauth\.clientMetadataUrl.*oauth\.clientId.*headers, or set auth to "bearer" with bearerToken or bearerTokenEnv\.$/;
   const manager = new McpServerManager();
   managers.push(manager);
   const runtime = createOAuthRuntime();
