@@ -163,6 +163,30 @@ describe("tool approval", () => {
     expect(callTool).toHaveBeenCalledTimes(1);
   });
 
+  it("reads no other tool's names for a call no approval selector names", () => {
+    class WatchedMetadata extends Map<string, ToolMetadata[]> {
+      reads = 0;
+      override get(key: string) {
+        this.reads++;
+        return super.get(key);
+      }
+      override [Symbol.iterator]() {
+        this.reads++;
+        return super[Symbol.iterator]();
+      }
+    }
+    const other: ToolMetadata = { name: "demo_delete_records", originalName: "delete_records", description: "" };
+    const metadata = new WatchedMetadata([["demo", [tool, other]]]);
+    const global: McpConfig = { settings: { approveTools: ["demo_delete_*"] }, mcpServers: { demo: { command: "demo" } } };
+    const scoped: McpConfig = { mcpServers: { demo: { command: "demo", approveTools: ["delete_*"] } } };
+
+    expect(isToolCallApprovalRequired(global, "demo", tool, metadata)).toBe(false);
+    expect(isToolCallApprovalRequired(scoped, "demo", tool, metadata)).toBe(false);
+    expect(metadata.reads).toBe(0);
+    expect(isToolCallApprovalRequired(global, "demo", other, metadata)).toBe(true);
+    expect(isToolCallApprovalRequired(scoped, "demo", other, metadata)).toBe(true);
+  });
+
   it("fails closed headlessly with a structured approval_required result", async () => {
     const persist = vi.fn();
     const { state, callTool } = createState({ approveTools: true, interactive: false, persist });
