@@ -16,6 +16,8 @@ export interface DeferredToolReservations {
   directTools: ReadonlyArray<Pick<DirectToolSpec, "serverName" | "originalName" | "resourceUri">>;
   /** The deferredToolKey each name was given to earlier in the session; no other tool gets it. */
   owners?: ReadonlyMap<string, string>;
+  /** Told about each tool left out because its name is taken. */
+  onSkip?: (message: string) => void;
 }
 
 /** The key one MCP tool or resource tool of one server is registered under. */
@@ -95,7 +97,7 @@ export function resolveDeferredToolSpecs(
     const name = formatDeferredToolName(spec.serverName, spec.originalName,
       (candidate) => unavailable(candidate) || (plainNameCounts.get(candidate) ?? 0) > 1, spec.resourceUri);
     if (unavailable(name)) {
-      console.warn(`MCP: skipping deferred tool "${name}" for "${spec.originalName}" on "${spec.serverName}" (name already taken)`);
+      reserved.onSkip?.(`MCP: skipping deferred tool "${name}" for "${spec.originalName}" on "${spec.serverName}" (name already taken)`);
       continue;
     }
     taken.add(name);

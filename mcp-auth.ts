@@ -13,8 +13,8 @@
 import { spawnSync } from 'child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { createRequire } from 'module';
-import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { dirname, isAbsolute, join } from 'path';
 import { fileURLToPath } from 'url';
 import { getAgentPath } from './agent-dir.ts';
 import { resolveConfiguredOAuthDir } from './config.ts';
@@ -42,6 +42,7 @@ const AUTH_CACHE_DISABLED_ENV = 'PI_MCP_ADAPTER_DISABLE_AUTH_CACHE';
 const KEYRING_RECOVERY_TIMEOUT_MS = 10_000;
 const AUTH_CHUNK_MANIFEST_KEY = '__piMcpAdapterOAuthChunked';
 const OAUTH_FILE_KEY_ENV = 'PI_MCP_ADAPTER_OAUTH_FILE_KEY';
+const OAUTH_FILE_KEY_FILE_ENV = 'PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE';
 const ENCRYPTED_FILE_AAD_CONTEXT = 'pi-mcp-adapter.oauth.encrypted-file.v1';
 
 export type OAuthAuthority = () => void;
@@ -153,26 +154,29 @@ export type OAuthCredentialStatus =
   | { status: 'absent' }
   | { status: 'unavailable'; message: string };
 
-function causeChainContains(error: unknown, pattern: RegExp): boolean {
+function causeChainMatch(error: unknown, pattern: RegExp): string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while ((typeof current === 'object' && current !== null) || typeof current === 'function') {
     if (seen.has(current)) break;
     seen.add(current);
     const candidate = current as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
-    if ([candidate.name, candidate.message, candidate.code].some(value => typeof value === 'string' && pattern.test(value))) {
-      return true;
-    }
+    const match = [candidate.name, candidate.message, candidate.code].find(value => typeof value === 'string' && pattern.test(value));
+    if (match !== undefined) return match as string;
     current = candidate.cause;
   }
-  return false;
+  return undefined;
+}
+
+function causeChainContains(error: unknown, pattern: RegExp): boolean {
+  return causeChainMatch(error, pattern) !== undefined;
 }
 
 export function formatOAuthCredentialStoreUnavailable(error: OAuthCredentialStoreError): string {
   if (error.backend === 'encrypted-file') {
-    if (causeChainContains(error, /PI_MCP_ADAPTER_OAUTH_FILE_KEY/)) {
-      return 'Encrypted OAuth credential file store unavailable. Set PI_MCP_ADAPTER_OAUTH_FILE_KEY to canonical base64 for exactly 32 random bytes and retry.';
-    }
+    // Only getEncryptedFileKey writes these messages: they name the variable and the reason, never the key.
+    const keyProblem = causeChainMatch(error, /PI_MCP_ADAPTER_OAUTH_FILE_KEY/);
+    if (keyProblem) return `Encrypted OAuth credential file store unavailable. ${keyProblem}.`;
     return 'Encrypted OAuth credential file store unavailable. Check the encrypted credential file and key, then reauthenticate.';
   }
   if (process.platform === 'linux' && causeChainContains(error, /key\s*(?:has been\s*)?revoked|keyrevoked/i)) {
@@ -369,12 +373,43 @@ function decodeCanonicalBase64(value: unknown, expectedBytes?: number): Buffer {
 }
 
 function getEncryptedFileKey(): Buffer {
+  const keyFile = process.env[OAUTH_FILE_KEY_FILE_ENV];
+  if (keyFile && process.env[OAUTH_FILE_KEY_ENV]) {
+    throw new Error(`Set only one of ${OAUTH_FILE_KEY_ENV} and ${OAUTH_FILE_KEY_FILE_ENV}`);
+  }
+  if (keyFile) return readEncryptedFileKeyFile(keyFile);
   const encoded = process.env[OAUTH_FILE_KEY_ENV];
-  if (!encoded) throw new Error(`${OAUTH_FILE_KEY_ENV} is required for the encrypted OAuth credential file store`);
+  if (!encoded) throw new Error(`${OAUTH_FILE_KEY_ENV} or ${OAUTH_FILE_KEY_FILE_ENV} is required for the encrypted OAuth credential file store`);
   try {
     return decodeCanonicalBase64(encoded, 32);
   } catch (error) {
     throw new Error(`${OAUTH_FILE_KEY_ENV} must be canonical base64 for exactly 32 random bytes`, { cause: error });
+  }
+}
+
+function readEncryptedFileKeyFile(path: string): Buffer {
+  if (!isAbsolute(path)) throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} must be an absolute path`);
+  let contents: string;
+  try {
+    // Follows symlinks: mounted secrets (Kubernetes, systemd credentials) are often links to the real file.
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} must name a regular file`);
+    // systemd gives a service's user access through an ACL on a file root owns, which shows up as a group read bit.
+    const sharedBits = stat.uid === process.getuid?.() ? 0o077 : 0o027;
+    if (process.platform !== 'win32' && (stat.mode & sharedBits) !== 0) {
+      throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} names a file that other users can access; make it readable only by you (chmod 600)`);
+    }
+    contents = readFileSync(path, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!code) throw error;
+    throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} names a file that cannot be read (${code})`, { cause: error });
+  }
+  try {
+    // Tools such as `base64` and `echo` end the file with one newline.
+    return decodeCanonicalBase64(contents.replace(/\r?\n$/, ''), 32);
+  } catch (error) {
+    throw new Error(`${OAUTH_FILE_KEY_FILE_ENV} must name a file containing canonical base64 for exactly 32 random bytes`, { cause: error });
   }
 }
 

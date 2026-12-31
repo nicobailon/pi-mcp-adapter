@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { tmpdir } from "node:os";
@@ -102,6 +102,7 @@ describe("encrypted OAuth credential file store", () => {
   const originalEnv = {
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
     PI_MCP_ADAPTER_OAUTH_FILE_KEY: process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY,
+    PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE: process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE,
     PI_MCP_ADAPTER_TEST_AUTH_STORE: process.env.PI_MCP_ADAPTER_TEST_AUTH_STORE,
     PI_MCP_ADAPTER_DISABLE_AUTH_CACHE: process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE,
   };
@@ -112,6 +113,7 @@ describe("encrypted OAuth credential file store", () => {
     agentDir = mkdtempSync(join(tmpdir(), "pi-mcp-encrypted-auth-"));
     process.env.PI_CODING_AGENT_DIR = agentDir;
     process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY = key;
+    delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE;
     process.env.PI_MCP_ADAPTER_TEST_AUTH_STORE = "unavailable";
     options = getAuthStorageOptions(undefined, process.cwd(), "encrypted-file");
     resetTestAuthSecretStore();
@@ -172,6 +174,66 @@ describe("encrypted OAuth credential file store", () => {
       if (badKey === undefined && status.status === "unavailable") {
         expect(status.message).toContain("PI_MCP_ADAPTER_OAUTH_FILE_KEY");
         expect(status.message).not.toContain("OS credential store");
+      }
+    }
+  });
+
+  it("reads the key from a private file named by PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE", () => {
+    saveAuthEntry("key-file", { tokens: { accessToken: "secret" } }, SERVER_URL, options);
+    const keyFile = join(agentDir, "oauth.key");
+    writeFileSync(keyFile, `${key}\n`, { mode: 0o600 });
+    delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY;
+    process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE = keyFile;
+    resetAuthEntryCache();
+    expect(getAuthEntry("key-file", options)?.tokens?.accessToken).toBe("secret");
+  });
+
+  it.skipIf(process.platform === "win32")("accepts a group-readable key file only when another user owns it", () => {
+    const keyFile = join(agentDir, "credential.key");
+    writeFileSync(keyFile, key);
+    chmodSync(keyFile, 0o440);
+    delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY;
+    process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE = keyFile;
+    expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("unavailable");
+    const getuid = vi.spyOn(process, "getuid").mockReturnValue(lstatSync(keyFile).uid + 1);
+    try {
+      expect(inspectAuthForUrl("credential", SERVER_URL, options).status).toBe("absent");
+      for (const mode of [0o444, 0o460]) {
+        chmodSync(keyFile, mode);
+        expect(inspectAuthForUrl("credential", SERVER_URL, options)).toMatchObject({ message: expect.stringMatching(/other users can access/) });
+      }
+    } finally {
+      getuid.mockRestore();
+    }
+  });
+
+  it("refuses an unusable key file or a key set both ways", () => {
+    const privateFile = join(agentDir, "private.key");
+    writeFileSync(privateFile, key, { mode: 0o600 });
+    const invalidFile = join(agentDir, "invalid.key");
+    writeFileSync(invalidFile, "not-base64", { mode: 0o600 });
+    const sharedFile = join(agentDir, "shared.key");
+    writeFileSync(sharedFile, key);
+    chmodSync(sharedFile, 0o644);
+    const cases: Array<[string, string | undefined, RegExp]> = [
+      [privateFile, key, /Set only one/],
+      ["oauth.key", undefined, /absolute path/],
+      [join(agentDir, "missing.key"), undefined, /cannot be read \(ENOENT\)/],
+      [agentDir, undefined, /regular file/],
+      [invalidFile, undefined, /canonical base64/],
+    ];
+    if (process.platform !== "win32") cases.push([sharedFile, undefined, /other users can access/]);
+    for (const [keyFile, envKey, reason] of cases) {
+      process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE = keyFile;
+      if (envKey === undefined) delete process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY;
+      else process.env.PI_MCP_ADAPTER_OAUTH_FILE_KEY = envKey;
+      expect(() => getAuthEntry("key-file-validation", options)).toThrow(OAuthCredentialStoreError);
+      const status = inspectAuthForUrl("key-file-validation", SERVER_URL, options);
+      expect(status.status).toBe("unavailable");
+      if (status.status === "unavailable") {
+        expect(status.message).toContain("PI_MCP_ADAPTER_OAUTH_FILE_KEY_FILE");
+        expect(status.message).toMatch(reason);
+        expect(status.message).not.toContain(key);
       }
     }
   });

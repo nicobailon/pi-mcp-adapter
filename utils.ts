@@ -311,10 +311,21 @@ export function resolveServerUrl(definition: Pick<ServerEntry, "url">, environme
   }
 
   const resolved = interpolateEnvVars(definition.url, environment);
+  let parsed: URL;
   try {
-    new URL(resolved);
-  } catch (error) {
-    throw new Error(`Invalid MCP server URL after environment interpolation: ${resolved}`, { cause: error });
+    parsed = new URL(resolved);
+  } catch {
+    // Never quote the interpolated value: it can carry secrets expanded from
+    // the environment, and this message reaches the panel, notifications and
+    // the model. Show the configured template with its `${VAR}` markers intact.
+    throw new Error(`Invalid MCP server URL after environment interpolation: ${definition.url}`);
+  }
+  if (parsed.username || parsed.password) {
+    // fetch rejects any URL with credentials and quotes it, so fail here with a
+    // message that neither repeats the URL nor leaks the interpolated secret.
+    throw new Error(
+      "MCP server URL must not include a username or password. Send the credential in an Authorization header instead (for example \"headers\": { \"Authorization\": \"Bearer ${KEY}\" }).",
+    );
   }
   return resolved;
 }
