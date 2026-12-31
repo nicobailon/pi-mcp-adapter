@@ -29,8 +29,8 @@ export declare function createOAuthRuntime(signal?: AbortSignal): McpOAuthRuntim
 export declare function hasPendingAuth(serverName: string, options?: AuthStorageOptions, runtime?: McpOAuthRuntime): boolean;
 /**
  * Extract OAuth configuration from a ServerEntry.
+ * `cwd` is the Pi session directory a `!command` clientSecret runs in.
  */
-/** `cwd` is the Pi session directory a `!command` clientSecret runs in. */
 export declare function extractOAuthConfig(definition: ServerEntry, cwd?: string): McpOAuthConfig;
 export declare function explainRegistrationRejection(error: RegistrationRejectedError, serverUrl: string): Error;
 /**

@@ -97,8 +97,8 @@ function generateState() {
 }
 /**
  * Extract OAuth configuration from a ServerEntry.
+ * `cwd` is the Pi session directory a `!command` clientSecret runs in.
  */
-/** `cwd` is the Pi session directory a `!command` clientSecret runs in. */
 export function extractOAuthConfig(definition, cwd) {
     if (definition.oauth === false) {
         return {};
@@ -112,12 +112,11 @@ export function extractOAuthConfig(definition, cwd) {
         config.clientId = interpolateEnvVars(definition.oauth.clientId);
     }
     if (definition.oauth?.clientSecret !== undefined) {
-        if (typeof definition.oauth.clientSecret !== "string")
+        const secret = definition.oauth.clientSecret;
+        if (typeof secret !== "string")
             throw new Error("OAuth clientSecret must be a string");
-        // Preserve command expressions for the provider; interpolation remains eager for ordinary values.
-        config.clientSecret = definition.oauth.clientSecret.startsWith("!")
-            ? definition.oauth.clientSecret
-            : interpolateEnvVars(definition.oauth.clientSecret);
+        // Only bangs in the original config are syntax. Interpolated strings are always literal.
+        config.clientSecret = secret.startsWith("!") ? { expression: secret } : interpolateEnvVars(secret);
     }
     if (definition.oauth?.clientMetadataUrl !== undefined) {
         if (typeof definition.oauth.clientMetadataUrl !== "string") {
