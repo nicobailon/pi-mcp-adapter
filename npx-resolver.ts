@@ -90,7 +90,6 @@ function parseNpxArgs(args: string[]): ParsedInvocation | null {
 
   const positionals: string[] = [];
   let packageSpec: string | undefined;
-  let sawPackageFlag = false;
   let foundFirstPositional = false;
 
   for (let i = 0; i < before.length; i++) {
@@ -104,16 +103,16 @@ function parseNpxArgs(args: string[]): ParsedInvocation | null {
     if (arg === "-p" || arg === "--package") {
       const value = before[i + 1];
       if (!value || value.startsWith("-")) return null;
-      if (!packageSpec) packageSpec = value;
-      sawPackageFlag = true;
+      if (packageSpec) return null;
+      packageSpec = value;
       i++;
       continue;
     }
     if (arg.startsWith("--package=")) {
       const value = arg.slice("--package=".length);
       if (!value) return null;
-      if (!packageSpec) packageSpec = value;
-      sawPackageFlag = true;
+      if (packageSpec) return null;
+      packageSpec = value;
       continue;
     }
     if (arg.startsWith("-")) {
@@ -125,9 +124,9 @@ function parseNpxArgs(args: string[]): ParsedInvocation | null {
 
   const separatedAfter = separatorIndex >= 0 && after.length > 0 ? ["--", ...after] : after;
 
-  if (sawPackageFlag) {
+  if (packageSpec) {
     const binName = positionals[0];
-    if (!packageSpec || !binName) return null;
+    if (!binName) return null;
     const extraArgs = positionals.slice(1).concat(separatedAfter);
     return { packageSpec, binName, extraArgs };
   }
@@ -155,14 +154,16 @@ function parseNpmExecArgs(args: string[]): ParsedInvocation | null {
     if (arg === "--package") {
       const value = before[i + 1];
       if (!value || value.startsWith("-")) return null;
-      if (!packageSpec) packageSpec = value;
+      if (packageSpec) return null;
+      packageSpec = value;
       i++;
       continue;
     }
     if (arg.startsWith("--package=")) {
       const value = arg.slice("--package=".length);
       if (!value) return null;
-      if (!packageSpec) packageSpec = value;
+      if (packageSpec) return null;
+      packageSpec = value;
       continue;
     }
     if (arg.startsWith("-")) {

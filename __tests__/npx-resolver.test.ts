@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -255,6 +255,29 @@ describe("npx-resolver", () => {
       { stdio: "ignore" },
     );
     expect(result).not.toBeNull();
+  });
+
+  it.each([
+    ["npx", ["-p", "demo-pkg"], ["-p", "helper"], ["demo-pkg"]],
+    ["npx", ["--package", "demo-pkg"], ["--package=helper"], ["demo-pkg"]],
+    ["npm", ["exec", "--package=demo-pkg"], ["--package", "helper"], ["--", "demo-pkg"]],
+    ["npm", ["exec", "--package", "demo-pkg"], ["--package=helper"], ["--", "demo-pkg"]],
+  ] as const)("leaves %s %j %j to npm even with a cached first binary", async (command, first, second, bin) => {
+    const root = mkdtempSync(join(tmpdir(), "pi-mcp-multi-package-"));
+    try {
+      process.env.PI_CODING_AGENT_DIR = root;
+      process.env.NPM_CONFIG_CACHE = root;
+      const binPath = writeCachedPackage(root, "demo-pkg");
+      // Load after setting the isolated cache paths; the resolver caches them across calls.
+      const { resolveNpxBinary } = await import("../npx-resolver.ts");
+
+      const single = await resolveNpxBinary(command, [...first, ...bin, "--package=app-arg"]);
+      expect(single?.binPath).toBe(binPath);
+      expect(single?.extraArgs).toEqual(["--package=app-arg"]);
+      await expect(resolveNpxBinary(command, [...first, ...second, ...bin])).resolves.toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("preserves npx separators for wrapper package arguments", async () => {

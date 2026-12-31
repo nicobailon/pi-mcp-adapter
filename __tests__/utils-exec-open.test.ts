@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn as crossSpawn } from "cross-spawn";
 import { getConfigPathFromArgv, openUrl } from "../utils.ts";
 
 vi.mock("node:os", async (importOriginal) => {
@@ -16,18 +17,23 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
+vi.mock("cross-spawn", () => ({ spawn: vi.fn() }));
+
 const launcher = { stdio: "ignore", detached: true };
 
+function successfulLaunch<TChildProcess>(): TChildProcess {
+  const child = Object.assign(new EventEmitter(), { unref: () => {} });
+  queueMicrotask(() => child.emit("exit", 0, null));
+  return child as unknown as TChildProcess;
+}
+
 function fakeSpawn(): void {
-  vi.mocked(spawn).mockImplementationOnce(() => {
-    const child = Object.assign(new EventEmitter(), { unref: () => {} });
-    queueMicrotask(() => child.emit("exit", 0, null));
-    return child as unknown as ChildProcess;
-  });
+  vi.mocked(spawn).mockImplementationOnce(() => successfulLaunch<ReturnType<typeof spawn>>());
 }
 
 beforeEach(() => {
   vi.mocked(spawn).mockClear();
+  vi.mocked(crossSpawn).mockReset();
 });
 
 describe("getConfigPathFromArgv", () => {
@@ -56,33 +62,33 @@ describe("openUrl on darwin", () => {
   });
 
   it("execs an absolute-path browser override directly", async () => {
-    await openUrl("https://example.com", "/usr/bin/open");
+    await openUrl("https://example.com/", "/usr/bin/open");
 
-    expect(spawn).toHaveBeenCalledWith("/usr/bin/open", ["https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("/usr/bin/open", ["https://example.com/"], launcher);
   });
 
   it("still uses `open -a <name>` for a non-path browser override", async () => {
-    await openUrl("https://example.com", "Google Chrome");
+    await openUrl("https://example.com/", "Google Chrome");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "Google Chrome", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "Google Chrome", "https://example.com/"], launcher);
   });
 
   it("still uses `open -a <path>` for an absolute app bundle override", async () => {
-    await openUrl("https://example.com", "/Applications/Google Chrome.app");
+    await openUrl("https://example.com/", "/Applications/Google Chrome.app");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Google Chrome.app", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Google Chrome.app", "https://example.com/"], launcher);
   });
 
   it("treats app bundle extensions case-insensitively", async () => {
-    await openUrl("https://example.com", "/Applications/Custom Browser.APP");
+    await openUrl("https://example.com/", "/Applications/Custom Browser.APP");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Custom Browser.APP", "https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["-a", "/Applications/Custom Browser.APP", "https://example.com/"], launcher);
   });
 
   it("falls back to bare `open` with no browser override", async () => {
-    await openUrl("https://example.com");
+    await openUrl("https://example.com/");
 
-    expect(spawn).toHaveBeenCalledWith("open", ["https://example.com"], launcher);
+    expect(spawn).toHaveBeenCalledWith("open", ["https://example.com/"], launcher);
   });
 });
 
@@ -107,6 +113,42 @@ describe("openUrl on win32", () => {
     await openUrl(url, "C:\\Browsers\\firefox.exe");
 
     expect(spawn).toHaveBeenCalledExactlyOnceWith("C:\\Browsers\\firefox.exe", [url], launcher);
+  });
+
+  it("preserves the full URL when the browser override is a .cmd helper", async () => {
+    vi.mocked(crossSpawn).mockImplementationOnce(() => successfulLaunch<ReturnType<typeof crossSpawn>>());
+
+    await openUrl(url, "C:\\Tools\\oauth-browser.cmd");
+
+    expect(crossSpawn).toHaveBeenCalledExactlyOnceWith("C:\\Tools\\oauth-browser.cmd", [url], launcher);
+  });
+
+  it("percent-encodes a quote before a .cmd helper sees the URL", async () => {
+    vi.mocked(crossSpawn).mockImplementationOnce(() => successfulLaunch<ReturnType<typeof crossSpawn>>());
+
+    await openUrl('https://x.example/?a="&calc&"', "C:\\Tools\\oauth-browser.cmd");
+
+    expect(crossSpawn).toHaveBeenCalledExactlyOnceWith(
+      "C:\\Tools\\oauth-browser.cmd",
+      ["https://x.example/?a=%22&calc&%22"],
+      launcher,
+    );
+  });
+
+  it.runIf(process.platform === "win32")("passes the complete OAuth query to a real .cmd helper", async () => {
+    const expected = "https://127.0.0.1:8080/authorize?client_id=fixture-client&redirect_uri=http%3A%2F%2F127.0.0.1%3A65432%2Fcallback&state=fixture-state&code_challenge=fixture-challenge&code_challenge_method=S256";
+    const directory = await mkdtemp(join(tmpdir(), "pi-mcp-open space-"));
+    const browser = join(directory, "oauth helper.cmd");
+    const output = join(directory, "received-url.txt");
+    const actual = await vi.importActual<{ spawn: typeof crossSpawn }>("cross-spawn");
+    vi.mocked(crossSpawn).mockImplementationOnce(actual.spawn);
+    await writeFile(browser, "@echo off\r\necho \"%~1\">\"%~dp0received-url.txt\"\r\n");
+    try {
+      await openUrl(expected, browser);
+      expect((await readFile(output, "utf8")).trimEnd().replace(/^"|"$/g, "")).toBe(expected);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it.each(["file:///C:/Windows/System32/calc.exe", "ms-settings:privacy"])("refuses %s", async (target) => {

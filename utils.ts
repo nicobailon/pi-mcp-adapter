@@ -2,6 +2,7 @@ import { spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { spawn as crossSpawn } from "cross-spawn";
 import stripJsonComments from "strip-json-comments";
 import type { McpConfig, McpToolAnnotations, ServerEntry } from "./types.ts";
 
@@ -82,8 +83,12 @@ const LAUNCH_EXIT_WINDOW_MS = 1000;
 
 function launch(target: string, browser: string | undefined, failure: string): Promise<void> {
   const [command, args] = openCommand(target, browser);
+  // Node cannot execute batch files directly on Windows; preserve their arguments through cmd.exe.
+  const launchCommand = platform() === "win32" && browser && /\.(?:bat|cmd)$/i.test(browser)
+    ? crossSpawn
+    : spawn;
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "ignore", detached: true });
+    const child = launchCommand(command, args, { stdio: "ignore", detached: true });
     child.unref();
     const exitWindow = setTimeout(resolve, LAUNCH_EXIT_WINDOW_MS);
     exitWindow.unref();
@@ -100,11 +105,13 @@ function launch(target: string, browser: string | undefined, failure: string): P
 }
 
 export async function openUrl(url: string, browser?: string): Promise<void> {
-  const { protocol } = new URL(url);
-  if (protocol !== "http:" && protocol !== "https:") {
-    throw new Error(`Refusing to open a ${protocol} URL; only http and https URLs are opened`);
+  const parsed = new URL(url);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Refusing to open a ${parsed.protocol} URL; only http and https URLs are opened`);
   }
-  await launch(url, browser, "Failed to open browser");
+  // The normalized href percent-encodes `"`, so a server-supplied URL can't close the quotes a
+  // .cmd/.bat BROWSER helper puts around its argument.
+  await launch(parsed.href, browser, "Failed to open browser");
 }
 
 export async function openPath(targetPath: string): Promise<void> {

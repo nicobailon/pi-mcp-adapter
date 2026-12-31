@@ -46,7 +46,6 @@ function parseNpxArgs(args) {
     const after = separatorIndex >= 0 ? args.slice(separatorIndex + 1) : [];
     const positionals = [];
     let packageSpec;
-    let sawPackageFlag = false;
     let foundFirstPositional = false;
     for (let i = 0; i < before.length; i++) {
         const arg = before[i];
@@ -62,9 +61,9 @@ function parseNpxArgs(args) {
             const value = before[i + 1];
             if (!value || value.startsWith("-"))
                 return null;
-            if (!packageSpec)
-                packageSpec = value;
-            sawPackageFlag = true;
+            if (packageSpec)
+                return null;
+            packageSpec = value;
             i++;
             continue;
         }
@@ -72,9 +71,9 @@ function parseNpxArgs(args) {
             const value = arg.slice("--package=".length);
             if (!value)
                 return null;
-            if (!packageSpec)
-                packageSpec = value;
-            sawPackageFlag = true;
+            if (packageSpec)
+                return null;
+            packageSpec = value;
             continue;
         }
         if (arg.startsWith("-")) {
@@ -84,9 +83,9 @@ function parseNpxArgs(args) {
         foundFirstPositional = true;
     }
     const separatedAfter = separatorIndex >= 0 && after.length > 0 ? ["--", ...after] : after;
-    if (sawPackageFlag) {
+    if (packageSpec) {
         const binName = positionals[0];
-        if (!packageSpec || !binName)
+        if (!binName)
             return null;
         const extraArgs = positionals.slice(1).concat(separatedAfter);
         return { packageSpec, binName, extraArgs };
@@ -117,8 +116,9 @@ function parseNpmExecArgs(args) {
             const value = before[i + 1];
             if (!value || value.startsWith("-"))
                 return null;
-            if (!packageSpec)
-                packageSpec = value;
+            if (packageSpec)
+                return null;
+            packageSpec = value;
             i++;
             continue;
         }
@@ -126,8 +126,9 @@ function parseNpmExecArgs(args) {
             const value = arg.slice("--package=".length);
             if (!value)
                 return null;
-            if (!packageSpec)
-                packageSpec = value;
+            if (packageSpec)
+                return null;
+            packageSpec = value;
             continue;
         }
         if (arg.startsWith("-")) {
