@@ -4,7 +4,7 @@ export interface McpProbeResult {
     classification: string;
 }
 export interface McpProbeOptions {
-    /** Omitted/auto probes modern first, then supported legacy transports. */
+    /** Only the `2026-07-28` pin skips the legacy probes; every other value probes modern first, then legacy. */
     protocolVersion?: ServerDefinition["protocolVersion"];
     signal?: AbortSignal | undefined;
 }

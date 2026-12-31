@@ -89,7 +89,7 @@ describe("MCP endpoint shape probe", () => {
     });
     expect(result.classification).not.toContain("does not appear to speak MCP");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  }, 7_000);
+  });
 
   it("reports an unauthenticated response without claiming the URL is not MCP", async () => {
     mockFetch(

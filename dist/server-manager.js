@@ -1170,7 +1170,7 @@ export class McpServerManager {
             return new Error(`${originalMessage} — endpoint is temporarily unavailable (HTTP 503)`, { cause: error });
         }
         try {
-            const probe = await probeMcpEndpoint(resolveServerUrl(definition), { protocolVersion: definition.protocolVersion ?? "legacy", signal });
+            const probe = await probeMcpEndpoint(resolveServerUrl(definition), { protocolVersion: definition.protocolVersion, signal });
             return new Error(`${originalMessage} — probe: ${probe.classification}`, { cause: error });
         }
         catch {

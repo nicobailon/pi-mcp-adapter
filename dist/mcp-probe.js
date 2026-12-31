@@ -97,8 +97,6 @@ async function probe(url, strategy, signal) {
     const response = await fetch(url, {
         ...strategy.request,
         signal: combineAbortSignals(signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)),
-        credentials: "omit",
-        redirect: "error",
     });
     return { response, outcome: await classifyResponse(response, strategy) };
 }
@@ -130,11 +128,14 @@ async function probeModern(url, signal) {
             const result = await fetch(input, {
                 ...init,
                 signal: combineAbortSignals(ownedSignal, init?.signal ?? undefined),
-                credentials: "omit",
-                redirect: "error",
             });
             // Retain status/headers only, without cloning or buffering a stream.
             response = new Response(null, { status: result.status, headers: result.headers });
+            // A 202 carries no answer to server/discover; the SDK would wait out the whole timeout for one.
+            if (result.status === 202) {
+                await result.body?.cancel();
+                throw new Error("server/discover was accepted without a response");
+            }
             return result;
         },
     });
@@ -169,18 +170,15 @@ async function probeModern(url, signal) {
 }
 /** Unauthenticated, metadata-only diagnostics; never forwards configured credentials. */
 export async function probeMcpEndpoint(url, options = {}) {
-    let ambiguousResult;
-    if (options.protocolVersion !== "legacy") {
-        const { response, outcome } = await probeModern(url, options.signal);
-        if (outcome.kind === "mcp")
-            return outcome.result;
-        ambiguousResult = ambiguousNotMcp(response);
-        if (options.protocolVersion === MODERN_PROTOCOL_VERSION) {
-            return ambiguousResult ?? { isMcp: false, classification: `endpoint did not provide a valid MCP ${MODERN_PROTOCOL_VERSION} server/discover response (${response.status}); protocol pin forbids legacy probing` };
-        }
-        if (outcome.kind !== "unsupported-modern" && !MODERN_FALLBACK_STATUSES.has(response.status)) {
-            return ambiguousResult ?? notMcp(response);
-        }
+    const { response: modernResponse, outcome: modernOutcome } = await probeModern(url, options.signal);
+    if (modernOutcome.kind === "mcp")
+        return modernOutcome.result;
+    let ambiguousResult = ambiguousNotMcp(modernResponse);
+    if (options.protocolVersion === MODERN_PROTOCOL_VERSION) {
+        return ambiguousResult ?? { isMcp: false, classification: `endpoint did not provide a valid MCP ${MODERN_PROTOCOL_VERSION} server/discover response (${modernResponse.status}); protocol pin forbids legacy probing` };
+    }
+    if (modernOutcome.kind !== "unsupported-modern" && !MODERN_FALLBACK_STATUSES.has(modernResponse.status)) {
+        return ambiguousResult ?? notMcp(modernResponse);
     }
     const { response: postResponse, outcome: postOutcome } = await probe(url, LEGACY_POST_STRATEGY, options.signal);
     if (postOutcome.kind === "mcp")
