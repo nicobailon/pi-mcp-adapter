@@ -1,6 +1,6 @@
 // metadata-cache.ts - Persistent MCP metadata cache
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { getAgentPath } from "./agent-dir.js";
 import { createHash } from "node:crypto";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
@@ -10,10 +10,27 @@ import { resourceNameToToolName } from "./resource-tools.js";
 import { extractToolAnnotations, extractToolUiStreamMode, interpolateEnvRecord, interpolateEnvVars, resolveBearerToken, resolveConfigPath, resolveServerUrl, stableStringify, } from "./utils.js";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.js";
 const CACHE_VERSION = 1;
+// Directories a server keeps listings for, once its listing was seen to depend on the directory.
+const MAX_DIRECTORY_LISTINGS = 8;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
 }
-export function loadMetadataCache() {
+/**
+ * The session directory if it reaches the server, through MCP roots or as a stdio server's spawn cwd.
+ * @internal
+ */
+export function listingDirectory(definition, sessionDirectory) {
+    if (definition.roots !== false)
+        return sessionDirectory;
+    const cwd = resolveConfigPath(definition.cwd);
+    // A relative cwd is resolved against the session directory when the server starts.
+    return definition.command && (!cwd || !isAbsolute(cwd)) ? sessionDirectory : undefined;
+}
+/**
+ * The cache as the Pi session in `sessionDirectory` sees it. Without a directory every entry reads as
+ * stored, so a server with per-directory listings shows the most recent one.
+ */
+export function loadMetadataCache(sessionDirectory) {
     const cachePath = getMetadataCachePath();
     if (!existsSync(cachePath))
         return null;
@@ -25,11 +42,58 @@ export function loadMetadataCache() {
             return null;
         if (!raw.servers || typeof raw.servers !== "object")
             return null;
-        return raw;
+        return { ...raw, servers: forSessionDirectory(raw.servers, sessionDirectory) };
     }
     catch {
         return null;
     }
+}
+/**
+ * The cache as the session directory sees it. A server with per-directory listings shows this directory's
+ * listing, or is missing until a connect lists it here; every other entry is shared by all directories.
+ */
+function forSessionDirectory(servers, sessionDirectory) {
+    if (sessionDirectory === undefined)
+        return servers;
+    const view = {};
+    for (const [name, entry] of Object.entries(servers)) {
+        const listing = entry?.byDirectory?.[sessionDirectory];
+        if (!entry?.byDirectory)
+            view[name] = entry;
+        else if (listing)
+            view[name] = { ...listing, listedIn: sessionDirectory };
+    }
+    return view;
+}
+function withoutDirectory(entry) {
+    const { listedIn: _directory, byDirectory: _listings, ...listing } = entry;
+    return listing;
+}
+function listingKey(entry) {
+    return stableStringify({ tools: entry.tools, resources: entry.resources, prompts: entry.prompts, instructions: entry.instructions });
+}
+/**
+ * Places a new listing over the entry on disk. A server keeps one shared entry until a listing made in one
+ * directory differs from the one made in another under the same config; from then on it keeps a listing per directory.
+ * A failed discovery joins a server's per-directory listings as that directory's own, so the others survive it.
+ */
+function placeListing(disk, entry) {
+    const { byDirectory: _listings, ...listing } = entry;
+    const directory = listing.listedIn;
+    if (!directory || !disk || disk.configHash !== listing.configHash)
+        return listing;
+    const known = disk.byDirectory
+        ?? (disk.listedIn && disk.listedIn !== directory && !disk.discoveryFailed && !listing.discoveryFailed
+            && listingKey(disk) !== listingKey(listing)
+            ? { [disk.listedIn]: withoutDirectory(disk) }
+            : undefined);
+    if (!known)
+        return listing;
+    const byDirectory = Object.fromEntries([
+        [directory, withoutDirectory(listing)],
+        ...Object.entries(known).filter(([listedIn]) => listedIn !== directory),
+    ].slice(0, MAX_DIRECTORY_LISTINGS));
+    return { ...listing, byDirectory };
 }
 /**
  * The cache plus what this session already listed. Private or zero-TTL listings are never
@@ -50,8 +114,9 @@ export function withSessionMetadata(cache, config, sessionMetadata) {
     }
     return { version: CACHE_VERSION, servers };
 }
+/** Writes listings as the Pi session in `options.sessionDirectory` sees the cache (see `loadMetadataCache`). */
 export function saveMetadataCache(cache, options = {}) {
-    updateMetadataCacheFile(servers => {
+    updateMetadataCacheFile(options.sessionDirectory, servers => {
         const next = { ...servers };
         for (const [name, listed] of Object.entries(cache.servers)) {
             const entry = withoutSessionOnlyCatalog(listed);
@@ -91,7 +156,7 @@ function withoutSessionOnlyCatalog(entry) {
     return persisted;
 }
 /** Reads the cache file, applies one update, and writes the result; an update returning undefined skips the write. */
-function updateMetadataCacheFile(update) {
+function updateMetadataCacheFile(sessionDirectory, update) {
     const cachePath = getMetadataCachePath();
     const dir = dirname(cachePath);
     mkdirSync(dir, { recursive: true });
@@ -107,9 +172,19 @@ function updateMetadataCacheFile(update) {
     catch {
         // Ignore parse errors and proceed with empty cache
     }
-    const next = update(servers);
-    if (!next)
+    const view = forSessionDirectory(servers, sessionDirectory);
+    const updated = update(view);
+    if (!updated)
         return;
+    const next = {};
+    for (const [name, entry] of Object.entries(updated)) {
+        next[name] = entry === view[name] ? servers[name] : placeListing(servers[name], entry);
+    }
+    // Listings this directory doesn't see stay as they are.
+    for (const [name, entry] of Object.entries(servers)) {
+        if (!(name in view) && !(name in next))
+            next[name] = entry;
+    }
     const tmpPath = `${cachePath}.${process.pid}.tmp`;
     writeFileSync(tmpPath, JSON.stringify({ version: CACHE_VERSION, servers: next }), "utf-8");
     renameSync(tmpPath, cachePath);
@@ -161,9 +236,9 @@ export function outputShapeKey(tool) {
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
  * and tool. The entry comes from the same read the write replaces, so newer metadata from other Pi processes is kept.
  */
-export function saveObservedOutput(serverName, definition, toolName, toolKey, output) {
+export function saveObservedOutput(serverName, definition, toolName, toolKey, output, sessionDirectory) {
     const configHash = computeServerHash(definition);
-    updateMetadataCacheFile(servers => {
+    updateMetadataCacheFile(sessionDirectory, servers => {
         const entry = servers[serverName];
         const cachedTool = entry?.tools?.find(tool => tool.name === toolName);
         if (!entry || !cachedTool || entry.configHash !== configHash || outputShapeKey(cachedTool) !== toolKey)
@@ -183,8 +258,8 @@ export function keepOutputShapes(previous, configHash, tools) {
     return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 /** Adds an Executor server's app catalog to its cache entry on disk, if that entry is still the same, persistable listing. */
-export function saveExecutorCatalog(serverName, configHash, catalog) {
-    updateMetadataCacheFile(servers => {
+export function saveExecutorCatalog(serverName, configHash, catalog, sessionDirectory) {
+    updateMetadataCacheFile(sessionDirectory, servers => {
         const entry = servers[serverName];
         if (!entry || entry.configHash !== configHash || entry.discoveryFailed || entry.cacheScope === "private" || entry.ttlMs === 0)
             return undefined;
@@ -197,8 +272,8 @@ export function saveExecutorCatalog(serverName, configHash, catalog) {
  * another session saved meanwhile is kept.
  * @internal
  */
-export function saveExecutorSignature(serverName, configHash, path, signature) {
-    updateMetadataCacheFile(servers => {
+export function saveExecutorSignature(serverName, configHash, path, signature, sessionDirectory) {
+    updateMetadataCacheFile(sessionDirectory, servers => {
         const entry = servers[serverName];
         const catalog = entry?.executorApps;
         if (!entry || entry.configHash !== configHash || !Array.isArray(catalog?.tools))

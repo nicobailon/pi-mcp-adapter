@@ -35,6 +35,8 @@ delivery?: {
 export interface McpExtensionState {
     owner: McpRuntimeOwner;
     manager: McpServerManager;
+    /** The Pi session directory. Several sessions can share a process, so the metadata cache is read and written for this one. */
+    cwd: string;
     lifecycle: McpLifecycleManager;
     toolMetadata: Map<string, ToolMetadata[]>;
     sessionMetadata?: Map<string, ServerCacheEntry>;
