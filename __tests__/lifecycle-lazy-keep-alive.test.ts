@@ -734,6 +734,30 @@ describe("lazy-keep-alive lifecycle", () => {
     expect(fake.connections.has("srv")).toBe(false);
   });
 
+  it("still closes every server at shutdown when a removed server's close fails", async () => {
+    const def = makeDefinition("keep-alive");
+    lifecycle.registerServer("removed", def);
+    lifecycle.markKeepAlive("removed", def);
+    let resolveConnect!: (connection: FakeConnection) => void;
+    fake.connect = vi.fn(() => new Promise<FakeConnection>((resolve) => { resolveConnect = resolve; })) as never;
+    let rejectClose!: (error: Error) => void;
+    fake.close = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectClose = reject; }));
+    const closeAll = vi.fn(async () => {});
+    Object.assign(fake, { closeAll });
+
+    const convergence = lifecycle.ensureConverged().catch(() => {});
+    await vi.waitFor(() => expect(fake.connect).toHaveBeenCalled());
+    lifecycle.unregisterServer("removed");
+    resolveConnect(fake.setConnection("removed", "needs-auth")!);
+    await vi.waitFor(() => expect(fake.close).toHaveBeenCalledWith("removed"));
+    const shutdown = lifecycle.gracefulShutdown();
+    rejectClose(new Error("close failed"));
+
+    await expect(shutdown).rejects.toThrow("close failed");
+    await convergence;
+    expect(closeAll).toHaveBeenCalledTimes(1);
+  });
+
   it("does not record retry state from a stale pass against a same-name replacement", async () => {
     const def = makeDefinition("keep-alive");
     lifecycle.registerServer("srv", def);
