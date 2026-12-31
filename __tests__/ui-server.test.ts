@@ -906,14 +906,19 @@ describe("UiServer", () => {
       expect(mockClient.callTool).not.toHaveBeenCalled();
     });
 
-    it("executes app-only tools without recording their synthetic call intent", async () => {
-      const callTool = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "app result" }] });
+    it.each([
+      { name: "app_only", visibility: ["app"], isError: false },
+      { name: "both", visibility: ["model", "app"], isError: false },
+      { name: "both", visibility: ["model", "app"], isError: true },
+    ])("returns $name calls to the app without a generated intent (isError: $isError)", async ({ name, visibility, isError }) => {
+      const result = { isError, content: [{ type: "text", text: "app result" }] };
+      const callTool = vi.fn().mockResolvedValue(result);
       const onMessage = vi.fn();
       const manager = createMockManager({
         getConnection: vi.fn().mockReturnValue({
           status: "connected",
           client: { callTool },
-          tools: [{ name: "app_only", _meta: { ui: { visibility: ["app"] } } }],
+          tools: [{ name, _meta: { ui: { visibility } } }],
         }),
       });
       handle = await startUiServer(createServerOptions({ manager, onMessage }));
@@ -922,20 +927,13 @@ describe("UiServer", () => {
         method: "POST",
         body: {
           token: handle.sessionToken,
-          params: { name: "app_only", arguments: { value: 1 } },
-        },
-      });
-      const message = await request(`http://localhost:${handle.port}/proxy/ui/generated-tool-call-intent`, {
-        method: "POST",
-        body: {
-          token: handle.sessionToken,
-          params: { tool: "app_only", arguments: { value: 1 }, isError: false },
+          params: { name, arguments: { value: 1 } },
         },
       });
 
-      expect(call.body).toEqual({ ok: true, result: { content: [{ type: "text", text: "app result" }] } });
-      expect(callTool).toHaveBeenCalledWith({ name: "app_only", arguments: { value: 1 } }, { onprogress: expect.any(Function), resetTimeoutOnProgress: true });
-      expect(message.body).toEqual({ ok: true, result: {} });
+      expect(call.body).toEqual({ ok: true, result });
+      expect(callTool).toHaveBeenCalledExactlyOnceWith({ name, arguments: { value: 1 } }, { onprogress: expect.any(Function), resetTimeoutOnProgress: true });
+      expect(handle.getSessionMessages().notifications).toEqual([]);
       expect(handle.getSessionMessages().intents).toEqual([]);
       expect(onMessage).not.toHaveBeenCalled();
     });
@@ -953,7 +951,6 @@ describe("UiServer", () => {
       const params = {
         type: "intent",
         intent: "call_tool",
-        _piGeneratedToolCallIntent: true,
         params: { tool: "app_only", reason: "user-requested" },
       };
 
@@ -1426,27 +1423,6 @@ describe("UiServer", () => {
 
       expect(handle.getSessionMessages().intents).toEqual([{ intent: "call_tool", params: { tool: "business_action" } }]);
       expect(onMessage).toHaveBeenCalledWith(params);
-    });
-
-    it("tracks and forwards generated call intents for tools visible to both app and model", async () => {
-      const onMessage = vi.fn();
-      const manager = createMockManager({
-        getConnection: vi.fn().mockReturnValue({
-          status: "connected",
-          client: { callTool: vi.fn() },
-          tools: [{ name: "both", _meta: { ui: { visibility: ["model", "app"] } } }],
-        }),
-      });
-      handle = await startUiServer(createServerOptions({ manager, onMessage }));
-      const expected = { type: "intent", intent: "call_tool", params: { tool: "both", isError: false } };
-
-      await request(`http://localhost:${handle.port}/proxy/ui/generated-tool-call-intent`, {
-        method: "POST",
-        body: { token: handle.sessionToken, params: { tool: "both", isError: false } },
-      });
-
-      expect(handle.getSessionMessages().intents).toEqual([{ intent: "call_tool", params: { tool: "both", isError: false } }]);
-      expect(onMessage).toHaveBeenCalledWith(expected);
     });
 
     it("tracks notification messages", async () => {

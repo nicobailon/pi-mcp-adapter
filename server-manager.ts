@@ -50,7 +50,13 @@ import { logger } from "./logger.ts";
 import { RESOURCE_MIME_TYPE } from "./ui-app-bridge-helpers.ts";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.ts";
 import { McpOAuthProvider } from "./mcp-oauth-provider.ts";
-import { explainRegistrationRejection, extractOAuthConfig, type McpOAuthRuntime } from "./mcp-auth-flow.ts";
+import {
+  explainMissingRegistrationEndpoint,
+  explainRegistrationRejection,
+  extractOAuthConfig,
+  MissingRegistrationEndpointError,
+  type McpOAuthRuntime,
+} from "./mcp-auth-flow.ts";
 import {
   captureOAuthAuthority,
   inspectAuthForUrl,
@@ -1269,7 +1275,7 @@ export class McpServerManager {
         invalidated,
         oauthAuthority,
         attemptOwner,
-      ).catch(async error => { throw await this.enrichHttpConnectionError(definition, error); });
+      ).catch(async error => { throw await this.enrichHttpConnectionError(definition, error, signal); });
       client = httpConnection.client;
       transport = httpConnection.transport;
       invalidated = httpConnection.credentialsInvalidated;
@@ -1461,9 +1467,12 @@ export class McpServerManager {
     }
   }
 
-  private async enrichHttpConnectionError(definition: ServerDefinition, error: unknown): Promise<Error> {
+  private async enrichHttpConnectionError(definition: ServerDefinition, error: unknown, signal?: AbortSignal): Promise<Error> {
+    if (signal?.aborted) return error instanceof Error ? error : new Error(String(error));
     // The transport's OAuth provider can register a client during connect, bypassing startAuth.
     if (error instanceof RegistrationRejectedError) return explainRegistrationRejection(error, resolveServerUrl(definition)!);
+    // Already names the cause; a probe suffix would only blur it.
+    if (error instanceof MissingRegistrationEndpointError) return error;
     const originalMessage = error instanceof Error ? error.message : String(error);
     if (networkFailureCodes(error, ["ECONNREFUSED"]).length > 0 && isLoopbackUrl(resolveServerUrl(definition)!)) {
       const url = new URL(resolveServerUrl(definition)!);
@@ -1479,7 +1488,7 @@ export class McpServerManager {
       return new Error(`${originalMessage} — endpoint is temporarily unavailable (HTTP 503)`, { cause: error });
     }
     try {
-      const probe = await probeMcpEndpoint(resolveServerUrl(definition)!);
+      const probe = await probeMcpEndpoint(resolveServerUrl(definition)!, { protocolVersion: definition.protocolVersion, signal });
       return new Error(`${originalMessage} — probe: ${probe.classification}`, { cause: error });
     } catch {
       return error instanceof Error ? error : new Error(originalMessage);
@@ -1939,7 +1948,9 @@ export class McpServerManager {
         kind = "sse";
         continue;
       }
-      throw result.error;
+      // The transport's OAuth provider can try to register a client during connect, bypassing startAuth.
+      throw explainMissingRegistrationEndpoint(result.error, "provider" in authState ? authState.provider : undefined)
+        ?? result.error;
     }
     } finally {
       await caFetch?.close();

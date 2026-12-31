@@ -330,15 +330,18 @@ function ensureBackgroundAuthWatcher(
       if (isAbortError(statusError, state.owner.signal)) return;
     }
     if (state.owner.signal.aborted) return;
-    emitAuthStatus(
-      state,
-      serverName,
-      "failed",
-      `OAuth authentication failed for MCP server "${serverName}". Start authorization again or inspect trusted logs.`,
-    );
+    emitAuthStatus(state, serverName, "failed", getAuthFailedMessage(state, serverName, describeBackgroundAuthFailure(error)));
   }).finally(() => {
     if (watchers?.get(serverName) === watcher) watchers.delete(serverName);
   });
+}
+
+// Messages only, never `cause`: a transport cause can carry request headers, and this text reaches the model.
+// Authorization servers write some of these messages, so they are sanitized and bounded.
+function describeBackgroundAuthFailure(error: unknown): string {
+  const errors: unknown[] = error instanceof AggregateError ? error.errors : [error];
+  const text = errors.map((entry) => entry instanceof Error ? entry.message : String(entry)).filter(Boolean).join("; ");
+  return truncateAtWord(sanitizeTerminalText(text).replace(/\.+$/, ""), 600) || "unknown error";
 }
 
 function getAuthRequiredMessage(
@@ -683,7 +686,8 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
       };
     }
 
-    if (getRedirectDetails(authorizationUrl).remote) {
+    const { remote } = getRedirectDetails(authorizationUrl);
+    if (remote) {
       try {
         await state.openBrowser(authorizationUrl);
       } catch (error) {
@@ -695,7 +699,7 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
 
     return {
       content: [{ type: "text" as const, text: formatManualAuthInstructions(serverName, authorizationUrl) }],
-      details: { mode: "auth-start", server: serverName, authorizationUrl },
+      details: { mode: "auth-start", server: serverName, authorizationUrl, ...(remote ? { handoff: "manual" } : {}) },
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -8,7 +8,7 @@ import { getOAuthCallbackPort, McpOAuthProvider, } from "./mcp-oauth-provider.js
 import { ensureCallbackServer, waitForCallback, cancelPendingCallback, stopCallbackServer, stopCallbackServerIfIdle, releaseCallbackServer, } from "./mcp-callback-server.js";
 import { getAuthForUrl, getAuthEntry, clearAllCredentials, clearClientInfo, clearCodeVerifier, getOAuthState, clearOAuthState, getAuthBaseDir, beginOAuthRevocation, captureOAuthAuthority, OAuthCredentialStoreError, } from "./mcp-auth.js";
 import { isServerDisabled } from "./types.js";
-import { formatTerminalError, interpolateEnvVars } from "./utils.js";
+import { formatTerminalError, interpolateEnvVars, truncateAtWord } from "./utils.js";
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.js";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
 import { abortable, throwIfAborted } from "./abort.js";
@@ -272,6 +272,18 @@ async function probeAuthDiscovery(serverUrl, definition, signal) {
         clearTimeout(timer);
     }
 }
+/** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
+export function usesManualRedirect(definition) {
+    try {
+        // Same expansion as sign-in, so "${VAR}" is checked as the URI it resolves to.
+        const { redirectUri } = extractOAuthConfig(definition);
+        return redirectUri !== undefined && parseOAuthRedirectUri(redirectUri).mode === "manual";
+    }
+    catch {
+        // An invalid OAuth config fails sign-in too, so callers keep the actionable error.
+        return true;
+    }
+}
 function parseOAuthRedirectUri(redirectUri) {
     const dynamicPortPlaceholder = "{port}";
     const placeholderCount = redirectUri.split(dynamicPortPlaceholder).length - 1;
@@ -346,6 +358,28 @@ export function explainRegistrationRejection(error, serverUrl) {
         : "This server only accepts pre-registered OAuth clients. If the provider gave you a client ID, set oauth.clientId (and oauth.clientSecret if required) for this server.";
     return new Error(`${error.message}. ${hint}`, { cause: error });
 }
+// registerClient in @modelcontextprotocol/client throws a plain Error with this text
+// when the authorization server metadata has no registration_endpoint.
+const NO_REGISTRATION_ENDPOINT = "Incompatible auth server: does not support dynamic client registration";
+/** The explained form of NO_REGISTRATION_ENDPOINT, so connect errors keep it instead of probing the endpoint. */
+export class MissingRegistrationEndpointError extends Error {
+}
+/**
+ * Names the ways to connect when the authorization server can't register Pi as a client.
+ * Returns undefined for any other error.
+ */
+export function explainMissingRegistrationEndpoint(error, provider) {
+    if (!(error instanceof Error) || error.message !== NO_REGISTRATION_ENDPOINT)
+        return undefined;
+    const exits = [
+        "If the provider gave you a client ID, set oauth.clientId (and oauth.clientSecret if required) for this server.",
+        "To use the server's API key instead, send it with headers, or set auth to \"bearer\" with bearerToken or bearerTokenEnv.",
+    ];
+    if (provider?.supportsClientMetadataDocument) {
+        exits.unshift("It accepts a client metadata document: set oauth.clientMetadataUrl to the HTTPS URL of one you host.");
+    }
+    return new MissingRegistrationEndpointError(`${error.message}: this server's sign-in can't register Pi as a client. ${exits.join(" ")}`, { cause: error });
+}
 /**
  * Start OAuth authentication flow for a server.
  * Returns the authorization URL when browser authorization is required.
@@ -362,8 +396,10 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
     const signal = combineAbortSignals(runtime.signal, options.signal);
     const generation = runtimeState.generation;
     throwIfAborted(signal);
-    const explainRejection = (error) => {
-        throw error instanceof RegistrationRejectedError ? explainRegistrationRejection(error, serverUrl) : error;
+    const explainRejection = (error, provider) => {
+        if (error instanceof RegistrationRejectedError)
+            throw explainRegistrationRejection(error, serverUrl);
+        throw explainMissingRegistrationEndpoint(error, provider) ?? error;
     };
     if (config.grantType === "client_credentials") {
         const storedAuth = await getAuthForUrl(serverName, serverUrl, authStorageOptions);
@@ -385,7 +421,8 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
             const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config);
             authority();
             throwIfAborted(signal);
-            const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal);
+            const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+                .catch(error => explainRejection(error, authProvider)), signal);
             authority();
             throwIfAborted(signal);
             if (result !== "AUTHORIZED") {
@@ -477,7 +514,8 @@ export async function startAuth(serverName, serverUrl, definition, options = {},
         const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config);
         authority();
         throwIfAborted(signal);
-        const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal);
+        const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+            .catch(error => explainRejection(error, authProvider)), signal);
         authority();
         throwIfAborted(signal);
         if (result === "AUTHORIZED") {
@@ -775,7 +813,10 @@ export async function completeAuth(serverName, authorizationCode, options = {}) 
                 "Paste the full redirect URL from the browser address bar (not just the authorization code).");
         }
         if (expectedIssuer !== undefined && iss !== undefined && iss !== expectedIssuer) {
-            throw new Error(`The OAuth authorization response issuer does not match the discovered issuer for ${serverName}.`);
+            // Both values come from the authorization server, so they are quoted and bounded.
+            const quote = (value) => JSON.stringify(truncateAtWord(value, 200));
+            throw new Error(`The OAuth authorization response issuer ${quote(iss)} does not match the discovered issuer ${quote(expectedIssuer)} for ${serverName}. ` +
+                "The authorization server must return the issuer from its metadata exactly (RFC 9207).");
         }
         const result = await abortable(runSdkAuth(pendingAuth.authProvider, {
             serverUrl: pendingAuth.serverUrl,
