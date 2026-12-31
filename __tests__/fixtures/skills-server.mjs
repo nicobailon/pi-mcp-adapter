@@ -11,7 +11,7 @@ import readline from "node:readline";
 // and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
 // "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve.
-// "edit" lists one more file in code-review while a file named SKILLS_LOG plus ".v2" exists.
+// "edit" lists one more file in code-review, under another spelling of its URI, while a file named SKILLS_LOG plus ".v2" exists.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -63,7 +63,7 @@ if (mode === "by-dir") addSkill(basename(process.cwd()), { name: basename(proces
 if (mode === "many") for (let index = 0; index < 1000; index++) addSkill(`many-${index}`, { name: `many-${index}`, description: "Many" }, "Many.\n");
 let listings = 0;
 const entryOf = ({ entry }) => mode === "edit" && entry.uri === "skill://code-review/SKILL.md" && existsSync(`${process.env.SKILLS_LOG}.v2`)
-  ? { ...entry, resources: [...entry.resources, { uri: "skill://code-review/added.md", digest: digest("added"), size: 5 }] }
+  ? { ...entry, uri: "Skill://code-review/SKILL.md", resources: [...entry.resources, { uri: "skill://code-review/added.md", digest: digest("added"), size: 5 }] }
   : entry;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -74,7 +74,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (process.env.SKILLS_LOG) appendFileSync(process.env.SKILLS_LOG, `${JSON.stringify({ method, ...(params?.uri ? { uri: params.uri } : {}) })}\n`);
   if (id === undefined) return;
-  const skill = skills.find(({ entry }) => entry.uri === params?.uri);
+  const skill = skills.find(({ entry }) => entry.uri === params?.uri?.replace(/^Skill:/, "skill:"));
   switch (method) {
     case "initialize":
       return send({ id, result: {

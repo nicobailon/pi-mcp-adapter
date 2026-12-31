@@ -78,6 +78,8 @@ async function activateSkill(
     const approvals = state.approvedSkills ??= new Map();
     const configHash = computeServerHash(state.config.mcpServers[serverName]!);
     const choice = await ui.select(approvalText(serverName, entry, bytes, by, approval === "changed"), ["Don't load", "Load once", LOAD_FOR_SESSION], signal ? { signal } : {});
+    // An abort closes the dialog without an answer, which isn't a no.
+    signal?.throwIfAborted();
     if (choice !== "Load once" && choice !== LOAD_FOR_SESSION) return undefined;
     // A yes from before a branch change, resume or session switch, or for another config of the server, loads nothing.
     const definition = state.config.mcpServers[serverName];

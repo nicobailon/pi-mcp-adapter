@@ -395,6 +395,14 @@ describe("the model loads a skill", () => {
     expect(skillRequests("demo").length).toBe(before);
   }, 20_000);
 
+  it("doesn't call an aborted dialog a no", async () => {
+    const controller = new AbortController();
+    // Pi closes the dialog without an answer when its signal aborts.
+    select.mockImplementation(async () => { controller.abort(); });
+    await expect(mcpTool(session).execute("call", { action: "skill", server: "demo", args: { skill: "code-review" } }, controller.signal, undefined, session.extensionRunner.createContext()))
+      .rejects.toThrow(/abort/i);
+  });
+
   it.each(["gated", "ungated"])("asks only its own dialog whatever approveTools says: %s", async (server) => {
     expect((await load(session, server)).details.error).toBeUndefined();
     expect(select).toHaveBeenCalledTimes(1);

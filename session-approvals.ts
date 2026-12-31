@@ -227,6 +227,11 @@ export function restoreSessionApprovalState(
   }
 }
 
+/** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
+function skillUriOf(entry: Pick<Skill, "uri">): string {
+  return new URL(entry.uri).href;
+}
+
 /** Binds an approval to the skill's SKILL.md URI and every file's URI and digest. A "dynamic" skill has no such set. */
 function skillManifestHash(entry: Pick<Skill, "uri" | "resources">): string | undefined {
   if (entry.resources === "dynamic") return undefined;
@@ -239,7 +244,7 @@ function skillManifestHash(entry: Pick<Skill, "uri" | "resources">): string | un
  * allowed another version or the allowance was revoked since.
  */
 export function skillApproval(state: McpExtensionState, serverName: string, entry: Skill): "allowed" | "changed" | undefined {
-  const record = state.approvedSkills?.get(`${serverName}\0${entry.uri}`);
+  const record = state.approvedSkills?.get(`${serverName}\0${skillUriOf(entry)}`);
   const definition = state.config.mcpServers[serverName];
   if (!record || !definition) return undefined;
   if (record.revoked || record.manifestHash !== skillManifestHash(entry)) return "changed";
@@ -249,17 +254,19 @@ export function skillApproval(state: McpExtensionState, serverName: string, entr
 export function rememberSkillApproval(state: McpExtensionState, serverName: string, entry: Skill): void {
   const configHash = computeServerHash(state.config.mcpServers[serverName]!);
   const manifestHash = skillManifestHash(entry)!;
-  (state.approvedSkills ??= new Map()).set(`${serverName}\0${entry.uri}`, { configHash, manifestHash });
-  persistSkillRecord(state, { version: 1, kind: "skill", decision: "allow_for_session", serverName, configHash, skillUri: entry.uri, manifestHash });
+  const skillUri = skillUriOf(entry);
+  (state.approvedSkills ??= new Map()).set(`${serverName}\0${skillUri}`, { configHash, manifestHash });
+  persistSkillRecord(state, { version: 1, kind: "skill", decision: "allow_for_session", serverName, configHash, skillUri, manifestHash });
 }
 
 /** A fresh entry, from a listing or a get, that lists other files than the allowed version revokes it for good. */
 export function revokeChangedSkillApprovals(state: McpExtensionState, serverName: string, entries: ReadonlyArray<Pick<Skill, "uri" | "resources">>): void {
   for (const entry of entries) {
-    const record = state.approvedSkills?.get(`${serverName}\0${entry.uri}`);
+    const skillUri = skillUriOf(entry);
+    const record = state.approvedSkills?.get(`${serverName}\0${skillUri}`);
     if (!record || record.revoked || record.manifestHash === skillManifestHash(entry)) continue;
-    state.approvedSkills!.set(`${serverName}\0${entry.uri}`, { ...record, revoked: true });
-    persistSkillRecord(state, { version: 1, kind: "skill", decision: "revoke", serverName, configHash: record.configHash, skillUri: entry.uri, manifestHash: record.manifestHash });
+    state.approvedSkills!.set(`${serverName}\0${skillUri}`, { ...record, revoked: true });
+    persistSkillRecord(state, { version: 1, kind: "skill", decision: "revoke", serverName, configHash: record.configHash, skillUri, manifestHash: record.manifestHash });
   }
 }
 
