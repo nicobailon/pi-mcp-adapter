@@ -44,6 +44,11 @@ vi.mock("../npx-resolver.ts", () => ({
   resolveNpxBinary: vi.fn(async () => null),
 }));
 
+// The probe runs on the SDK client this file mocks; its own classifications are tested in mcp-probe.test.ts.
+vi.mock("../mcp-probe.ts", () => ({
+  probeMcpEndpoint: vi.fn(async () => ({ isMcp: false, classification: "endpoint returned HTML (404) — this URL does not appear to speak MCP" })),
+}));
+
 import { resolveNpxBinary } from "../npx-resolver.ts";
 
 describe("McpServerManager stderr capture", () => {
@@ -181,10 +186,6 @@ describe("McpServerManager stderr capture", () => {
   });
 
   it("keeps empty stdio stderr unchanged and enriches HTTP errors with a probe", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Not found</html>", {
-      status: 404,
-      headers: { "content-type": "text/html" },
-    })));
     const { McpServerManager } = await import("../server-manager.ts");
     const manager = new McpServerManager();
     mocks.connectImpl = async () => {
@@ -199,8 +200,7 @@ describe("McpServerManager stderr capture", () => {
 
   it("leaves macOS stdio network failures unchanged without HTTP requests", async () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
+    const { probeMcpEndpoint } = await import("../mcp-probe.ts");
     const { McpServerManager } = await import("../server-manager.ts");
     const manager = new McpServerManager();
     const original = new Error("connection failed", {
@@ -208,7 +208,7 @@ describe("McpServerManager stderr capture", () => {
     });
     mocks.connectImpl = async () => { throw original; };
     await expect(manager.connect("stdio", { command: "node" })).rejects.toBe(original);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(probeMcpEndpoint).not.toHaveBeenCalled();
   });
 
   it("bounds captured stderr and keeps only its final three lines", async () => {
