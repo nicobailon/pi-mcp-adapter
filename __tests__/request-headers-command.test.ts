@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRequestHeadersCommandFetch } from "../request-headers-command.ts";
 
 function commandScript(source: string): string {
@@ -168,6 +168,33 @@ describe("per-request HTTP header commands", () => {
     expect(forwarded?.headers.get("x-derived-method")).toBe("POST");
     expect(forwarded?.headers.get("x-derived-body")).toBe("exact MCP bytes");
     expect(forwarded?.headers.get("x-derived-actor")).toBe("actor-123");
+  });
+
+  it("expands environment variables in the command, every argument, and env values", async ({ onTestFinished }) => {
+    const script = commandScript(`
+process.stdout.write(JSON.stringify({
+  "x-args": JSON.stringify(process.argv.slice(2)),
+  "x-actor": process.env.TEST_ACTOR,
+}));
+`);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("TEST_NODE", process.execPath);
+    vi.stubEnv("TEST_SCRIPT", script);
+    vi.stubEnv("TEST_USER", "alice");
+    vi.stubEnv("HOME", "/test/home");
+    vi.stubEnv("TEST_MISSING", undefined);
+
+    const fetch = createRequestHeadersCommandFetch({
+      command: "${TEST_NODE}",
+      args: ["${TEST_SCRIPT}", "user=${TEST_USER}", "${HOME}", "${TEST_MISSING}"],
+      env: { TEST_ACTOR: "actor-${TEST_USER}" },
+    }, async (_input, init) => new Response(null, { headers: new Headers(init?.headers) }));
+
+    const response = await fetch("https://mcp.example.test/mcp");
+    expect(response.headers.get("x-args")).toBe(JSON.stringify(["user=alice", "/test/home", ""]));
+    expect(response.headers.get("x-actor")).toBe("actor-alice");
   });
 
   it("runs for every request instead of caching derived headers", async () => {
