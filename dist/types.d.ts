@@ -623,6 +623,12 @@ export interface CachedResource {
     name: string;
     description?: string;
 }
+/** A listed skill: what lists and completions show. Loading always fetches the entry with skills/get. */
+export interface CachedSkill {
+    uri: string;
+    name: string;
+    description: string;
+}
 export interface CachedPrompt {
     name: string;
     title?: string;
@@ -657,6 +663,17 @@ export interface ServerCacheEntry {
     /** Server-level hints from the aggregated tools/list result. */
     ttlMs?: ListToolsResult["ttlMs"];
     cacheScope?: ListToolsResult["cacheScope"];
+    /**
+     * The skills the server listed (io.modelcontextprotocol/skills). `total` counts every skill listed when `listed` holds
+     * fewer. Absent for a server that doesn't declare the extension. `expiresAt` is fixed when the listing is fetched, because
+     * the entry is saved again for other reasons. A private or already expired listing stays in the session that made it.
+     */
+    skills?: {
+        listed: CachedSkill[];
+        total?: number;
+        expiresAt?: number;
+        cacheScope?: "public" | "private";
+    };
     /**
      * Result shapes (field names and types, never values) seen from tools without an outputSchema,
      * keyed by original tool name. Dropped when the server config or that tool's description or input schema changes.

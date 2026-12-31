@@ -22,13 +22,14 @@ A skill is a set of instructions for a task, such as how to review a change. Som
 /mcp-skill acme code-review check my last commit
 ```
 
-Give the skill's name, or the URI of its `SKILL.md` for a skill the server doesn't list. Anything after it is sent along as your request.
+Give the skill's name, or the URI of its `SKILL.md` for a skill the server doesn't list. Anything after it is sent along as your request. The command completes the skills the server listed: by name, or by URI when two share a name.
 
 - Every load asks first. The dialog shows the server, what the skill says it does, and its files. A skill can lead the model to run commands and change files, so load only a skill you would follow yourself. Without an interactive UI, nothing is loaded.
 - After you say yes, the adapter reads `SKILL.md` and checks it against what the server listed. If it differs, nothing is loaded.
 - The model sees the skill marked as untrusted input from that server. Tool permissions the skill asks for are not granted.
 - Skills whose content the server generates on request, and skills over 512 files or 16 MiB, are not loaded.
 - `mcp({ action: "skill", server })` lists a server's skills, one line each, so the model can ask you to load one. Two skills with the same name are shown with their URIs. Long descriptions, and a listing over the output limits, are cut. Listing reads no skill files.
+- The adapter also lists a server's skills when it connects, and the metadata cache keeps each one's URI, name and description (up to 1,000 per server), unless the server marks the listing private or not to be cached. So `mcp({ server })` shows up to 50 of them and `mcp({})` counts them, also after a restart, without connecting. A listing that fails or times out changes nothing else about the connect.
 - A loaded skill names its other files and how the model reads one: `mcp({ action: "skill", server, args: { skill, file } })`. Only files of a skill you loaded in this session are read, and only from that skill's server. Each file is checked against what the server listed when you loaded the skill. If it differs, or is in the skill's folder but wasn't listed, nothing is used; if the server's config changed since, nothing is read. Either way the model is told to ask you to load the skill again.
 - With `disableProxyTool`, or the `mcp` tool turned off, the model can't read the files, so the skill names them without the call.
 - A file reaches the model marked as untrusted content from that server, and a `SKILL.md` among them does not load another skill. Long files are cut at the output limits, with the call that continues at a given line (`offset`); nothing is written to disk. Images within the limit are shown; other binary files are named only.

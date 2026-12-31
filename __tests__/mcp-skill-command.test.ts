@@ -110,6 +110,9 @@ describe("/mcp-skill", () => {
       "fix the parser",
     ].join("\n")]]);
     expect(skillRequests("demo")).toEqual([
+      // Startup discovery and the command's connect list the skills; the command lists them again to find the name.
+      { method: "skills/list" },
+      { method: "skills/list" },
       { method: "skills/list" },
       { method: "skills/get", uri: "skill://code-review/SKILL.md" },
       { method: "resources/read", uri: "skill://code-review/SKILL.md" },
@@ -184,13 +187,14 @@ describe("/mcp-skill", () => {
   it("keeps a loaded skill in its own session only, until that session stops", async () => {
     const other = await startSession(adapter, true);
     const loaded = (name: string) => ({ value: `demo skill://${name}/SKILL.md `, label: name, description: `skill://${name}/SKILL.md` });
+    const listed = { value: "demo code-review ", label: "code-review", description: "skill://code-review/SKILL.md" };
     expect(command(session).getArgumentCompletions!("demo ")).toEqual(expect.arrayContaining([loaded("code-review"), loaded("hidden")]));
-    expect(command(other).getArgumentCompletions!("demo ")).toBeNull();
+    expect(command(other).getArgumentCompletions!("demo code")).toEqual([listed]);
 
     await run(other, "demo code-review");
-    expect(command(other).getArgumentCompletions!("demo ")).toEqual([loaded("code-review")]);
+    expect(command(other).getArgumentCompletions!("demo code")).toEqual([loaded("code-review")]);
     await other.extensionRunner.emit({ type: "session_shutdown", reason: "test" });
-    expect(command(other).getArgumentCompletions!("demo ")).toBeNull();
+    expect(command(other).getArgumentCompletions!("demo code")).toEqual([listed]);
   }, 20_000);
 });
 

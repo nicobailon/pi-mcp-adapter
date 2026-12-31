@@ -20,7 +20,7 @@ import { parseScriptTools } from "./script-tools.ts";
 import { buildScriptToolSavePrompt, checkScriptToolCode, checkScriptToolSave, scriptToolSaveChange, writeScriptToolSave } from "./script-tool-save.ts";
 import { namespaceProxyName } from "./mcp-references.ts";
 import { isServerInActiveFailureBackoff } from "./failure-backoff.ts";
-import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
+import { isServerCacheValid, listedSkills, loadMetadataCache, parseDirectToolSelectors, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
@@ -1276,6 +1276,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         currentState.promptMetadata?.delete(name);
         currentState.promptMetadataLive?.delete(name);
         currentState.serverInstructions?.delete(name);
+        currentState.skillListings?.delete(name);
         const guard = captureRuntimeGuard(currentState);
         await currentState.manager.close(name);
         assertRuntimeGuard(guard);
@@ -2400,18 +2401,33 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
 
   pi.registerCommand("mcp-skill", {
     description: "Load a skill from an MCP server: /mcp-skill <server> <skill> [request]",
-    // Completes servers, then the skills this session loaded from that server. Those are filled in by URI: a name
-    // finds only one listed skill, and a loaded one may be unlisted or share its name.
+    // Completes servers, then that server's skills: a listed one by name when no other listed skill has it, else by URI,
+    // and one this session loaded by URI, since it may be unlisted or share its name.
     getArgumentCompletions: (prefix: string) => {
       const [serverPrefix = "", skillPrefix, ...rest] = prefix.trimStart().split(/\s+/);
       if (rest.length > 0) return null;
-      const items = skillPrefix === undefined
-        ? Object.entries((state?.config ?? earlyConfig).mcpServers)
+      const servers = (state?.config ?? earlyConfig).mcpServers;
+      if (skillPrefix === undefined) {
+        const items = Object.entries(servers)
           .filter(([name, definition]) => name.startsWith(serverPrefix) && !isServerDisabled(definition))
-          .map(([name]) => ({ value: `${name} `, label: name }))
-        : [...(state?.activeSkills?.values() ?? [])]
-          .filter(({ serverName, entry }) => serverName === serverPrefix && (entry.frontmatter.name.startsWith(skillPrefix) || entry.uri.startsWith(skillPrefix)))
-          .map(({ entry }) => ({ value: `${serverPrefix} ${entry.uri} `, label: entry.frontmatter.name, description: sanitizeTerminalText(entry.uri) }));
+          .map(([name]) => ({ value: `${name} `, label: name }));
+        return items.length > 0 ? items : null;
+      }
+      const definition = Object.hasOwn(servers, serverPrefix) ? servers[serverPrefix] : undefined;
+      if (!definition || isServerDisabled(definition)) return null;
+      const loaded = [...(state?.activeSkills?.values() ?? [])].filter(({ serverName }) => serverName === serverPrefix)
+        .map(({ entry }) => ({ uri: entry.uri, name: entry.frontmatter.name, ref: entry.uri }));
+      // Before the session's MCP runtime starts, the cache file has what the server listed.
+      const cached = state ? undefined : loadMetadataCache(sessionDirectory)?.servers[serverPrefix];
+      const { skills: listed, total } = listedSkills(state ? state.skillListings?.get(serverPrefix) : cached && isServerCacheValid(cached, definition) ? cached.skills : undefined) ?? { skills: [], total: 0 };
+      // A cut listing can't tell whether a name is unique.
+      const unique = (name: string) => listed.length === total && listed.filter(each => each.name === name).length === 1;
+      const items = [
+        ...listed.filter(skill => !loaded.some(each => each.uri === skill.uri))
+          .map(skill => ({ ...skill, ref: unique(skill.name) ? skill.name : skill.uri })),
+        ...loaded,
+      ].filter(({ name, uri }) => name.startsWith(skillPrefix) || uri.startsWith(skillPrefix))
+        .map(({ name, uri, ref }) => ({ value: `${serverPrefix} ${ref} `, label: sanitizeTerminalText(name), description: sanitizeTerminalText(uri) }));
       return items.length > 0 ? items : null;
     },
     handler: async (args, ctx) => {

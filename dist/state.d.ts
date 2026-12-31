@@ -92,6 +92,8 @@ export interface McpExtensionState {
         entry: Skill;
         configHash: string;
     }>;
+    /** The skills each server listed, from this session's connects or the cache, for mcp({ server }), mcp({}) and /mcp-skill completions. */
+    skillListings?: Map<string, NonNullable<ServerCacheEntry["skills"]>>;
     /** Session-only output shapes learned from successful calls to tools without an outputSchema, by tool name.
      * Keyed by the server's config entry so a replaced or reconfigured server starts over. Never persisted. */
     observedOutputs?: WeakMap<ServerDefinition, Map<string, ObservedOutput>>;
