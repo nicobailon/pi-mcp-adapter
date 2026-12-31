@@ -24,7 +24,7 @@ import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSe
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
-import { formatMcpFooterStatus, formatTerminalError, getConfigPathFromArgv, normalizeDirectToolInputSchema, truncateAtWord } from "./utils.ts";
+import { formatMcpFooterStatus, formatTerminalError, getConfigPathFromArgv, normalizeDirectToolInputSchema, sanitizeTerminalText, truncateAtWord } from "./utils.ts";
 import { createMcpDirectToolCallRenderer, createMcpProxyToolCallRenderer, createMcpToolResultRenderer, resolveMcpToolRenderOptions } from "./tool-result-renderer.ts";
 import { toolErrorOverride } from "./error-signal.ts";
 import { createMcpRuntimeOwner, createOwnedUi, isAbortError, type McpRuntimeOwner } from "./runtime-owner.ts";
@@ -74,6 +74,7 @@ const loadProxyModes = createRetryableLoader(() => import("./proxy-modes.ts"));
 const loadDirectExecution = createRetryableLoader(() => import("./direct-tools.ts"));
 const loadCommands = createRetryableLoader(() => import("./commands.ts"));
 const loadInstallParsing = createRetryableLoader(() => import("./mcp-install.ts"));
+const loadSkills = createRetryableLoader(() => import("./mcp-skills.ts"));
 
 const INIT_WAIT_TIMEOUT_MS = 30_000;
 const INIT_FAILURE_MESSAGE_MAX_CHARS = 1_000;
@@ -2393,6 +2394,56 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       if (result.ok) {
         commandOwner?.throwIfInactive();
         await commands.reconnectServer(state, commandCtx, serverName);
+      }
+    },
+  });
+
+  pi.registerCommand("mcp-skill", {
+    description: "Load a skill from an MCP server: /mcp-skill <server> <skill> [request]",
+    // Completes servers, then the skills this session loaded from that server. Those are filled in by URI: a name
+    // finds only one listed skill, and a loaded one may be unlisted or share its name.
+    getArgumentCompletions: (prefix: string) => {
+      const [serverPrefix = "", skillPrefix, ...rest] = prefix.trimStart().split(/\s+/);
+      if (rest.length > 0) return null;
+      const items = skillPrefix === undefined
+        ? Object.entries((state?.config ?? earlyConfig).mcpServers)
+          .filter(([name, definition]) => name.startsWith(serverPrefix) && !isServerDisabled(definition))
+          .map(([name]) => ({ value: `${name} `, label: name }))
+        : [...(state?.activeSkills?.values() ?? [])]
+          .filter(({ serverName, entry }) => serverName === serverPrefix && (entry.frontmatter.name.startsWith(skillPrefix) || entry.uri.startsWith(skillPrefix)))
+          .map(({ entry }) => ({ value: `${serverPrefix} ${entry.uri} `, label: entry.frontmatter.name, description: sanitizeTerminalText(entry.uri) }));
+      return items.length > 0 ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const report = (message: string, level: "info" | "error") => {
+        if (ctx.hasUI) ctx.ui.notify(message, level);
+        else console.warn(`MCP: ${message}`);
+      };
+      let guard: RuntimeGuard | undefined;
+      try {
+        const targetState = state ?? await ensureSessionRuntime(ctx as ExtensionContext);
+        if (!targetState) {
+          report("MCP not initialized", "error");
+          return;
+        }
+        guard = captureRuntimeGuard(targetState);
+        const commandCtx = createCommandContext(ctx as ExtensionContext, guard.owner);
+        const [{ loadSkillForCommand }, { lazyConnect }] = await Promise.all([
+          loadForRuntime(loadSkills, guard),
+          loadForRuntime(loadCoreRuntime, guard),
+        ]);
+        const message = await loadSkillForCommand(targetState, args ?? "", {
+          ui: commandCtx.hasUI ? commandCtx.ui : undefined,
+          signal: commandCtx.signal,
+          lazyConnect,
+        });
+        assertRuntimeGuard(guard);
+        if (message === undefined) report("The skill was not loaded.", "info");
+        else pi.sendUserMessage(message, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
+      } catch (error) {
+        // A stopped or replaced session reports nothing into the new one.
+        if ((guard && isRuntimeGuardStale(guard)) || isAbortError(error)) return;
+        report(formatTerminalError(error), "error");
       }
     },
   });

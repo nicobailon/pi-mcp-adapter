@@ -145,6 +145,7 @@
     "tool-result-renderer.ts",
     "mcp-output-guard.ts",
     "mcp-probe.ts",
+    "mcp-skills.ts",
     "mcp-install.ts",
     "agent-plugin-loader.ts",
     "agent-plugin-provenance.ts",
