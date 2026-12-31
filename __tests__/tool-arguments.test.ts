@@ -12,7 +12,8 @@ const binding = { cloudId: "abc-123" };
 
 describe("toolArguments on schemas that are not simple", () => {
   it("keeps the full schema of such a tool and names it once per enabled server", () => {
-    const tools = [{ name: "get_issue", inputSchema: jiraIssue }, { name: "search", inputSchema: conditional }];
+    const unrelated = { type: "object", properties: { query: { type: "string" } }, anyOf: [{ required: ["query"] }] };
+    const tools = [{ name: "get_issue", inputSchema: jiraIssue }, { name: "search", inputSchema: conditional }, { name: "status", inputSchema: unrelated }];
     const entry = { configHash: "", tools, resources: [], cachedAt: 0 };
     const cache = { version: 1, servers: { jira: entry, off: entry } };
 

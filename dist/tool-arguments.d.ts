@@ -23,6 +23,6 @@ export declare function withBoundArguments(args: Record<string, unknown>, bound:
  * `toolArguments` keys that schema hides, so a caller that still sends one isn't refused.
  */
 export declare function withoutHiddenArguments<T>(args: T, schema: unknown, toolArguments: ToolArguments): T;
-/** One line per cached tool of an enabled server with toolArguments whose input schema is not simple enough to bind them. */
+/** One line per cached tool of an enabled server whose input schema mentions a `toolArguments` key but is not simple enough to bind it. */
 export declare function toolArgumentIssues(servers: Record<string, ServerEntry>, cache: MetadataCache | null): string[];
 export {};

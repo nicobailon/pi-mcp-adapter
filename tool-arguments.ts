@@ -67,14 +67,15 @@ export function withoutHiddenArguments<T>(args: T, schema: unknown, toolArgument
   return hidden.length === 0 ? args : Object.fromEntries(Object.entries(args).filter(([key]) => !hidden.includes(key))) as T;
 }
 
-/** One line per cached tool of an enabled server with toolArguments whose input schema is not simple enough to bind them. */
+/** One line per cached tool of an enabled server whose input schema mentions a `toolArguments` key but is not simple enough to bind it. */
 export function toolArgumentIssues(servers: Record<string, ServerEntry>, cache: MetadataCache | null): string[] {
   const issues: string[] = [];
   for (const [serverName, definition] of Object.entries(servers)) {
     if (!definition.toolArguments || isServerDisabled(definition)) continue;
+    const keys = Object.keys(definition.toolArguments).map((key) => JSON.stringify(key));
     for (const tool of cache?.servers[serverName]?.tools ?? []) {
       const unsupported = isRecord(tool.inputSchema) ? Object.keys(tool.inputSchema).find((keyword) => !SIMPLE_SCHEMA_KEYWORDS.has(keyword)) : undefined;
-      if (unsupported !== undefined) {
+      if (unsupported !== undefined && keys.some((key) => JSON.stringify(tool.inputSchema).includes(key))) {
         issues.push(`toolArguments of MCP server "${serverName}" are not applied to tool "${tool.name}": its input schema uses "${unsupported}", and only simple object schemas are supported.`);
       }
     }
