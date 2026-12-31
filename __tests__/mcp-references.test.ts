@@ -266,6 +266,16 @@ describe("resolveMcpToolReferences", () => {
     expect(result.diagnostics[0]).toContain("no valid cached metadata");
   });
 
+  it("resolves a whole-server reference to the proxy of a private listing, but not a tool reference", () => {
+    const definition: ServerEntry = { command: "demo" };
+    const cache = { version: 1, servers: { demo: {
+      configHash: computeServerHash(definition), cachedAt: Date.now(), cacheScope: "private" as const, tools: [{ name: "search" }], resources: [],
+    } } };
+
+    expect(resolveMcpToolReferences(["mcp:demo"], configFor({ demo: definition }), cache).names).toEqual(["mcp__demo"]);
+    expect(resolveMcpToolReferences(["mcp:demo/search"], configFor({ demo: definition }), cache).diagnostics[0]).toContain("no valid cached metadata");
+  });
+
   it("keeps a proxy namespace when MCP_DIRECT_TOOLS selects only one tool", () => {
     const definition: ServerEntry = { command: "demo" };
     const config = configFor({ demo: definition });

@@ -258,14 +258,9 @@ export function buildHostHtmlTemplate(input: HostHtmlTemplateInput): string {
           consentGranted = true;
         }
       }
-      const result = await post("/proxy/tools/call", params);
-      // Notify agent about the tool call
-      await post("/proxy/ui/generated-tool-call-intent", {
-        tool: params.name,
-        arguments: params.arguments,
-        isError: result.isError
-      }).catch(() => {});
-      return result;
+      // The app can send a message or context after it receives the result.
+      // A generated intent here would ask the model to repeat the call.
+      return post("/proxy/tools/call", params);
     };
 
     bridge.onmessage = async (params) => post("/proxy/ui/message", params);

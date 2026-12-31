@@ -79,7 +79,8 @@ const INSTRUCTIONS_PREVIEW_LENGTH = 300;
 const REGEX_SAFETY_CHECK_PARAMS = {
   attackTimeout: 50,
   incubationTimeout: 50,
-  timeout: 250,
+  // Room for a cold first check: the in-process checker refuses a safe pattern that runs out of time.
+  timeout: 1000,
 } as const;
 
 const backgroundAuthWatchers = new WeakMap<McpExtensionState, Map<string, Promise<void>>>();
@@ -682,7 +683,8 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
       };
     }
 
-    if (getRedirectDetails(authorizationUrl).remote) {
+    const { remote } = getRedirectDetails(authorizationUrl);
+    if (remote) {
       try {
         await state.openBrowser(authorizationUrl);
       } catch (error) {
@@ -694,7 +696,7 @@ export async function executeAuthStart(state: McpExtensionState, serverName: str
 
     return {
       content: [{ type: "text" as const, text: formatManualAuthInstructions(serverName, authorizationUrl) }],
-      details: { mode: "auth-start", server: serverName, authorizationUrl },
+      details: { mode: "auth-start", server: serverName, authorizationUrl, ...(remote ? { handoff: "manual" } : {}) },
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -1113,12 +1115,21 @@ export function findTools(state: McpExtensionState, input: ToolSearchInput): Too
       return failure(`Invalid regex: ${query}`, { error: "invalid_pattern", query });
     }
     let safety;
+    // recheck's default sync backend hands the check to a native or Java helper process and waits
+    // without a limit, so a helper that stalls on start hangs Pi (#977). The pure backend runs
+    // in-process and honors `timeout`. checkSync reads the variable on each call and runs
+    // synchronously, so it can be set and restored around the call.
+    const previousSyncBackend = process.env.RECHECK_SYNC_BACKEND;
+    process.env.RECHECK_SYNC_BACKEND = "pure";
     try {
       const { checkSync } = require("recheck") as typeof import("recheck");
       safety = checkSync(query, "i", REGEX_SAFETY_CHECK_PARAMS);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return failure("Regex query rejected because safety analysis failed.", { error: "unsafe_pattern", query, reason });
+    } finally {
+      if (previousSyncBackend === undefined) delete process.env.RECHECK_SYNC_BACKEND;
+      else process.env.RECHECK_SYNC_BACKEND = previousSyncBackend;
     }
     if (safety.status !== "safe") {
       return failure(`Regex query rejected as unsafe (${safety.status}).`, { error: "unsafe_pattern", query, safetyStatus: safety.status });
