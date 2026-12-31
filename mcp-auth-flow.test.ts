@@ -4,6 +4,7 @@
 
 import { describe, it, before, after } from "node:test"
 import assert from "node:assert"
+import { Server } from "node:http"
 import { existsSync, rmSync, mkdirSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
@@ -15,6 +16,7 @@ process.env.MCP_OAUTH_DIR = TEST_DIR
 
 import {
   authenticate,
+  completeAuth,
   startAuth,
   getAuthStatus,
   getValidToken,
@@ -25,6 +27,7 @@ import {
   waitForAuthorizationResponse,
 } from "./mcp-auth-flow.ts"
 import { isCallbackServerRunning } from "./mcp-callback-server.ts"
+import { getOAuthCallbackPath } from "./mcp-oauth-provider.ts"
 import { updateTokens, updateClientInfo, getAuthForUrl, clearAllCredentials } from "./mcp-auth.ts"
 import { supportsOAuth } from "./utils.ts"
 import type { ServerEntry } from "./types.ts"
@@ -321,11 +324,71 @@ describe("mcp-auth-flow", () => {
       )
     })
 
+    for (const [redirectUri, callbackHost] of [
+      ["http://localhost:80/callback", "localhost"],
+      ["http://127.0.0.1:80/callback", "127.0.0.1"],
+      ["http://[::1]:80/callback", "::1"],
+      ["http://localhost:80/oauth/return?client=pi", "localhost"],
+    ] as const) {
+      it(`should bind port 80 and preserve ${redirectUri} throughout OAuth`, async (t) => {
+        const serverName = "explicit-port-80"
+        const url = "https://api.example.com/mcp"
+        await initializeOAuth()
+        t.after(async () => {
+          await shutdownOAuth()
+          clearAllCredentials(serverName)
+        })
+        const listen = t.mock.method(Server.prototype, "listen", (port: number, hostname: string, ready: () => void) => {
+          assert.strictEqual(port, 80)
+          assert.strictEqual(hostname, callbackHost)
+          ready()
+        })
+        t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+          const request = new Request(...args)
+          const path = new URL(request.url).pathname
+          if (path === "/register") {
+            const { redirect_uris } = await request.json()
+            assert.deepStrictEqual(redirect_uris, [redirectUri])
+            return Response.json({ client_id: "test-client", redirect_uris })
+          }
+          if (path === "/token") {
+            assert.strictEqual(new URLSearchParams(await request.text()).get("redirect_uri"), redirectUri)
+            return Response.json({ access_token: "test-token", token_type: "Bearer" })
+          }
+          return new Response(null, { status: 404 })
+        })
+
+        const { authorizationUrl } = await startAuth(serverName, url, { url, oauth: { redirectUri } })
+        assert.strictEqual(listen.mock.callCount(), 1)
+        assert.strictEqual(getOAuthCallbackPath(), new URL(redirectUri).pathname)
+        assert.strictEqual(new URL(authorizationUrl).searchParams.get("redirect_uri"), redirectUri)
+        assert.strictEqual(await completeAuth(serverName, "test-code"), "authenticated")
+      })
+    }
+
+    it("should propagate listener permission errors for explicit port 80", async (t) => {
+      const denied = Object.assign(new Error("permission denied"), { code: "EACCES" })
+      t.mock.method(Server.prototype, "listen", () => { throw denied })
+      await assert.rejects(
+        startAuth("denied-port", "https://api.example.com/mcp", { oauth: { redirectUri: "http://localhost:80/callback" } }),
+        error => error === denied,
+      )
+    })
+
     const redirectUriCases: Array<[string, string, unknown, RegExp]> = [
       ["should reject malformed OAuth redirectUri values", "bad-redirect", "not a url", /Invalid OAuth redirectUri/],
       ["should reject insecure non-local OAuth redirectUri values", "remote-redirect", "http://example.com:3118/callback", /https:\/\/ URI or an http:\/\/ localhost or loopback URI/],
       ["should reject non-local OAuth redirectUri values with invalid ports", "bad-remote-port", "https://example.com:0/callback", /positive numeric port/],
       ["should reject OAuth redirectUri values without an explicit port", "no-port-redirect", "http://localhost/callback", /explicit numeric port/],
+      ["should reject an empty loopback port", "empty-port", "http://localhost:/callback", /explicit numeric port/],
+      ["should reject a zero loopback port", "zero-port", "http://localhost:0/callback", /positive numeric port/],
+      ["should reject an out-of-range loopback port", "large-port", "http://localhost:99999/callback", /Invalid OAuth redirectUri/],
+      ["should reject a non-numeric loopback port", "invalid-port", "http://localhost:80x/callback", /Invalid OAuth redirectUri/],
+      ["should not read a port from the path", "path-port", "http://127.0.0.1/callback:80", /explicit numeric port/],
+      ["should not read a port after a backslash", "backslash-port", "http://localhost\\callback:80", /explicit numeric port/],
+      ["should not read a port from the query", "query-port", "http://[::1]?next=:80", /explicit numeric port/],
+      ["should not read a port from the fragment", "fragment-port", "http://localhost#:80", /must not include a fragment/],
+      ["should not read a port from userinfo", "userinfo-port", "http://user:80@localhost/callback", /must not include username or password/],
       ["should reject a dynamic port placeholder outside the loopback URI port", "bad-dynamic-redirect", "http://127.0.0.1/callback/{port}", /\{port\} placeholder must be the loopback URI port/],
       ["should reject blank OAuth redirectUri values", "blank-redirect", "  ", /redirectUri must not be empty/],
       ["should reject non-string OAuth redirectUri values", "typed-redirect", 3118, /redirectUri must be a string/],
@@ -333,7 +396,8 @@ describe("mcp-auth-flow", () => {
       ["should reject OAuth redirectUri values with username or password", "credential-redirect", "http://user:pass@localhost:3118/callback", /redirectUri must not include username or password/],
     ]
     for (const [name, serverName, redirectUri, expectedError] of redirectUriCases) {
-      it(name, async () => {
+      it(name, async (t) => {
+        t.mock.method(Server.prototype, "listen", () => assert.fail("Invalid redirect must not start a listener"))
         await assert.rejects(
           () => startAuth(serverName, "https://api.example.com/mcp", {
             url: "https://api.example.com/mcp",
