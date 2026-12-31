@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { abortable } from "./abort.js";
 import { combineAbortSignals } from "./runtime-owner.js";
 import { interpolateEnvRecord, resolveCommandSecretsRecord } from "./utils.js";
 export function resolveOAuthHeaders(values, options = {}) {
@@ -34,6 +36,53 @@ function resolveOAuthRequestTimeoutMs() {
     return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 2_147_483_647
         ? parsed : DEFAULT_OAUTH_REQUEST_TIMEOUT_MS;
 }
+// A server that rotates refresh tokens accepts one use of each, so concurrent
+// refreshes of the same credential in this process send one token request.
+const sharedRefreshes = new Map();
+function refreshKey(url, init, headers) {
+    if (init?.method?.toUpperCase() !== "POST")
+        return undefined;
+    const body = init.body instanceof URLSearchParams ? init.body
+        : typeof init.body === "string" ? new URLSearchParams(init.body) : undefined;
+    if (body?.get("grant_type") !== "refresh_token" || !body.has("refresh_token"))
+        return undefined;
+    // The body holds the refresh token and client, the header a client secret:
+    // keep only a digest of them.
+    return createHash("sha256")
+        .update(JSON.stringify([url.href, headers.get("authorization"), body.toString()]))
+        .digest("hex");
+}
+async function shareRefresh(key, callerSignal, send) {
+    let shared = sharedRefreshes.get(key);
+    if (!shared) {
+        const controller = new AbortController();
+        const response = send(controller.signal).then(async (response) => ({
+            body: await response.arrayBuffer(),
+            init: { status: response.status, statusText: response.statusText, headers: response.headers },
+        }));
+        const entry = { callers: 0, controller, response };
+        shared = entry;
+        sharedRefreshes.set(key, entry);
+        // A settled refresh, failed or not, is never reused.
+        response.finally(() => {
+            if (sharedRefreshes.get(key) === entry)
+                sharedRefreshes.delete(key);
+        }).catch(() => { });
+    }
+    const entry = shared;
+    entry.callers++;
+    try {
+        const { body, init } = await abortable(entry.response, callerSignal);
+        return new Response(body.byteLength > 0 ? body : null, init);
+    }
+    finally {
+        if (--entry.callers === 0) {
+            if (sharedRefreshes.get(key) === entry)
+                sharedRefreshes.delete(key);
+            entry.controller.abort();
+        }
+    }
+}
 /**
  * Configured service headers belong only to the configured MCP origin, not to
  * discovered issuers. SDK request headers win (notably Authorization and MIME
@@ -63,13 +112,17 @@ export function createOAuthFetch(serverUrl, getHeaders = () => new Headers(), si
         const headers = new Headers(serviceHeaders);
         new Headers(init?.headers ?? request?.headers).forEach((value, key) => headers.set(key, value));
         const protectedRequest = [...serviceHeaders].length > 0;
+        const shareKey = refreshKey(url, init, headers);
+        const send = (sendSignal) => (options.delegate ?? globalThis.fetch)(input, {
+            ...init,
+            headers,
+            ...(sendSignal ? { signal: sendSignal } : {}),
+            ...(protectedRequest ? { redirect: "error" } : {}),
+        });
         try {
-            return await (options.delegate ?? globalThis.fetch)(input, {
-                ...init,
-                headers,
-                ...(combined ? { signal: combined } : {}),
-                ...(protectedRequest ? { redirect: "error" } : {}),
-            });
+            return shareKey === undefined
+                ? await send(combined)
+                : await shareRefresh(shareKey, combined, send);
         }
         catch (error) {
             combined?.throwIfAborted();

@@ -226,6 +226,14 @@ export class McpOAuthProvider {
     get usesClientCredentials() {
         return this.config.grantType === "client_credentials";
     }
+    /**
+     * Outside a sign-in the user started, the authorization fallback after a
+     * failed refresh refuses anyway. Registering a client there would only
+     * overwrite the saved one, which the saved refresh token belongs to.
+     */
+    get mayReplaceClient() {
+        return this.flowState !== undefined || this.usesClientCredentials;
+    }
     get discoveredIssuer() {
         return this.flowDiscoveryState?.authorizationServerMetadata?.issuer
             ?? this.flowDiscoveryState?.authorizationServerUrl;
@@ -349,7 +357,8 @@ export class McpOAuthProvider {
         if (clientMetadataUrl !== undefined && supportsClientMetadataDocument !== undefined) {
             if (supportsClientMetadataDocument === true
                 && clientInfo?.clientId !== clientMetadataUrl
-                && (stored?.tokens?.refreshToken === undefined || this.invalidatedAccessToken !== undefined)) {
+                && (stored?.tokens?.refreshToken === undefined
+                    || (this.invalidatedAccessToken !== undefined && this.mayReplaceClient))) {
                 // With no DCR refresh pair to preserve, let the SDK select CIMD now.
                 return undefined;
             }
@@ -608,7 +617,8 @@ export class McpOAuthProvider {
                 // Dynamic client registrations share the same credential-store entry as
                 // tokens. Keep SDK invalidation local so a stale process cannot rewrite
                 // that entry over credentials another process just authorized.
-                this.invalidatedClientId = this.lastObservedClientId;
+                if (this.mayReplaceClient)
+                    this.invalidatedClientId = this.lastObservedClientId;
                 this.lastObservedClientId = undefined;
                 this.flowClientInfo = undefined;
                 invalidateAuthEntryCache(this.serverName);
@@ -621,7 +631,7 @@ export class McpOAuthProvider {
                 this.invalidatedAccessToken = this.pendingAuthAccessToken ?? this.lastSavedAccessToken;
                 this.lastSavedAccessToken = undefined;
                 this.pendingAuthAccessToken = undefined;
-                if (this.staleRedirectClientId !== undefined) {
+                if (this.staleRedirectClientId !== undefined && this.mayReplaceClient) {
                     this.invalidatedClientId = this.staleRedirectClientId;
                 }
                 invalidateAuthEntryCache(this.serverName);

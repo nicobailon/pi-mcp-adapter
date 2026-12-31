@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, it } from "node:test"
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.ts"
 import { completeAuth, createOAuthRuntime, shutdownOAuth, startAuth } from "./mcp-auth-flow.ts"
-import { getAuthForUrl, getTestAuthSecretStoreEntries, resetTestAuthSecretStore, updateTokens } from "./mcp-auth.ts"
+import { getAuthForUrl, getTestAuthSecretStoreEntries, resetTestAuthSecretStore, updateClientInfo, updateTokens } from "./mcp-auth.ts"
 import { getMcpOAuthTokensForUrl } from "./oauth.ts"
 import { auth as runSdkAuth, type FetchLike } from "@modelcontextprotocol/client"
 import { McpOAuthProvider } from "./mcp-oauth-provider.ts"
@@ -482,5 +482,84 @@ describe("native SDK OAuth service headers", () => {
         else process.env.PI_MCP_OAUTH_REQUEST_TIMEOUT_MS = priorTimeout
       }
     }
+  })
+})
+
+describe("concurrent OAuth token refreshes", () => {
+  it("send one refresh for providers that refresh the same rotating token at once", async () => {
+    resetTestAuthSecretStore()
+    const name = "shared-refresh"
+    let current = "refresh-1"
+    let issued = 1
+    const sent: string[] = []
+    let release!: () => void
+    const bothSent = new Promise<void>(resolve => { release = resolve })
+    const delegate: FetchLike = async (input, init) => {
+      const request = new Request(input, init)
+      const { pathname } = new URL(request.url)
+      if (pathname.startsWith("/.well-known/oauth-protected-resource")) return json({ resource: serverUrl, authorization_servers: [origin] })
+      if (pathname.startsWith("/.well-known/")) return json(metadata())
+      sent.push(pathname)
+      if (pathname !== "/token") return json({ client_id: "client-2" }, 201)
+      const body = new URLSearchParams(await request.text())
+      // The server rotates refresh tokens, and each belongs to its client.
+      if (body.get("refresh_token") !== current || body.get("client_id") !== "client-1") return json({ error: "invalid_grant" }, 400)
+      current = `refresh-${++issued}`
+      const answer = json({ access_token: `access-${issued}`, refresh_token: current, token_type: "Bearer", expires_in: 3600 })
+      if (issued === 2) await bothSent
+      return answer
+    }
+    let tokenRequests = 0
+    const connection = (): [McpOAuthProvider, FetchLike] => {
+      const oauthFetch = createOAuthFetch(serverUrl, undefined, undefined, { delegate })
+      return [new McpOAuthProvider(name, serverUrl, {}, { onRedirect: async () => {} }), (input, init) => {
+        // The first answer arrives only after both refreshes were sent.
+        if (String(input).endsWith("/token") && ++tokenRequests === 2) release()
+        return oauthFetch(input, init)
+      }]
+    }
+    // A self-registered client whose saved redirect URI no longer matches.
+    updateClientInfo(name, { clientId: "client-1", redirectUris: ["http://localhost:1/callback"] }, serverUrl)
+    updateTokens(name, { accessToken: "access-1", refreshToken: "refresh-1", expiresAt: 1 }, serverUrl)
+    const results = await Promise.all([connection(), connection()].map(([provider, fetchFn]) => runSdkAuth(provider, { serverUrl, fetchFn })))
+    assert.deepEqual(results, ["AUTHORIZED", "AUTHORIZED"])
+    const [provider, fetchFn] = connection()
+    assert.equal(await runSdkAuth(provider, { serverUrl, fetchFn }), "AUTHORIZED")
+    assert.deepEqual(sent, ["/token", "/token"])
+    assert.equal(getAuthForUrl(name, serverUrl)?.clientInfo?.clientId, "client-1")
+    assert.equal(getAuthForUrl(name, serverUrl)?.tokens?.refreshToken, "refresh-3")
+  })
+
+  it("lets a caller leave, cancels when the last one leaves, and shares nothing else", async () => {
+    const signals: AbortSignal[] = []
+    const answers: Array<() => void> = []
+    const fetchFn = createOAuthFetch(serverUrl, undefined, undefined, {
+      delegate: async (_input, init) => {
+        signals.push(init!.signal!)
+        await new Promise<void>(resolve => answers.push(resolve))
+        return json({ error: "invalid_grant" }, 400)
+      },
+    })
+    const token = (grant: string, signal?: AbortSignal) => fetchFn(`${origin}/token`, {
+      method: "POST", body: new URLSearchParams({ grant_type: grant, refresh_token: "r", code: "c" }), ...(signal ? { signal } : {}),
+    })
+    const leaving = new AbortController()
+    const [left, ...staying] = [token("refresh_token", leaving.signal), token("refresh_token"), token("refresh_token")]
+    leaving.abort(new Error("caller left"))
+    await assert.rejects(left, /caller left/)
+    answers[0]!()
+    for (const response of await Promise.all(staying)) assert.deepEqual(await response.json(), { error: "invalid_grant" })
+
+    const last = [new AbortController(), new AbortController()]
+    const abandoned = last.map(controller => token("refresh_token", controller.signal))
+    for (const controller of last) controller.abort(new Error("caller left"))
+    await Promise.allSettled(abandoned)
+    assert.equal(signals.length, 2) // the failed refresh above was not reused
+    assert.equal(signals[1]!.aborted, true)
+
+    const codes = [token("authorization_code"), token("authorization_code")]
+    assert.equal(signals.length, 4)
+    answers.slice(2).forEach(answer => answer())
+    await Promise.all(codes)
   })
 })

@@ -22,7 +22,7 @@ import {
   type McpOAuthConfig,
 } from "./mcp-oauth-provider.ts"
 import { getAuthForUrl, saveAuthEntry } from "./mcp-auth.ts"
-import { UnauthorizedError } from "@modelcontextprotocol/client"
+import { auth as runSdkAuth, UnauthorizedError, type FetchLike } from "@modelcontextprotocol/client"
 import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/client"
 
 describe("McpOAuthProvider", () => {
@@ -673,8 +673,9 @@ describe("McpOAuthProvider", () => {
       assert.strictEqual((await otherProvider.tokens())?.access_token, "second-token")
     })
 
-    it("should invalidate client info only for the current provider", async () => {
+    it("should invalidate client info only for the current provider in a sign-in the user started", async () => {
       const provider = createProvider()
+      await provider.saveState("user-sign-in")
       const futureTime = Math.floor(Date.now() / 1000) + 3600
 
       await provider.saveTokens({
@@ -726,6 +727,40 @@ describe("McpOAuthProvider", () => {
 
       assert.strictEqual((await staleProvider.clientInformation())?.client_id, "replacement-client")
       assert.strictEqual((await staleProvider.tokens())?.access_token, "replacement-token")
+    })
+
+    it("should keep the saved client when a refresh outside a sign-in is refused", async () => {
+      const name = "refused-refresh"
+      const origin = "https://refused.example.com"
+      const url = `${origin}/mcp`
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      let current = "refresh-2" // another process already used refresh-1
+      const sent: string[] = []
+      const fetchFn: FetchLike = async (input, init) => {
+        const request = new Request(input, init)
+        const { pathname } = new URL(request.url)
+        if (pathname.startsWith("/.well-known/oauth-protected-resource")) return json({ resource: url, authorization_servers: [origin] })
+        if (pathname.startsWith("/.well-known/")) return json({ issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, response_types_supported: ["code"], token_endpoint_auth_methods_supported: ["none"] })
+        sent.push(pathname)
+        if (pathname !== "/token") return json({ client_id: "client-2" }, 201)
+        const body = new URLSearchParams(await request.text())
+        if (body.get("refresh_token") !== current || body.get("client_id") !== "client-1") return json({ error: "invalid_grant" }, 400)
+        current = "refresh-3"
+        return json({ access_token: "access-3", refresh_token: current, token_type: "Bearer", expires_in: 3600 })
+      }
+      const refresh = () => runSdkAuth(new McpOAuthProvider(name, url, {}, { onRedirect: async () => {} }), { serverUrl: url, fetchFn })
+      // A self-registered client whose saved redirect URI no longer matches.
+      const clientInfo = { clientId: "client-1", redirectUris: ["http://localhost:1/callback"], issuer: origin }
+      saveAuthEntry(name, { serverUrl: url, clientInfo, tokens: { accessToken: "access-1", refreshToken: "refresh-1" } }, url)
+
+      await assert.rejects(refresh(), { message: `Re-authentication required for MCP server: ${name}` })
+      assert.deepStrictEqual(sent, ["/token"])
+      assert.deepStrictEqual(getAuthForUrl(name, url)?.clientInfo, clientInfo)
+      assert.strictEqual(getAuthForUrl(name, url)?.tokens?.refreshToken, "refresh-1")
+
+      saveAuthEntry(name, { serverUrl: url, clientInfo, tokens: { accessToken: "access-2", refreshToken: "refresh-2" } }, url)
+      assert.strictEqual(await refresh(), "AUTHORIZED")
+      assert.strictEqual(getAuthForUrl(name, url)?.tokens?.refreshToken, "refresh-3")
     })
   })
 })
