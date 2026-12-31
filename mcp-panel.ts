@@ -402,13 +402,15 @@ class McpPanelView implements Component {
     const line = (names: string, more: number) => `Skills: ${names}${more > 0 ? ` and ${more} more` : ""}`;
     let names = "";
     let shown = 0;
+    let row = `Skills: ${listing.total}`;
     for (const [name, count] of named) {
-      const next = `${names && `${names}, `}${sanitizeDisplayText(name)}${count > 1 ? ` ×${count}` : ""}`;
-      if (visibleWidth(line(next, listing.total - shown - count)) > room) break;
-      names = next;
+      names = `${names && `${names}, `}${sanitizeDisplayText(name)}${count > 1 ? ` ×${count}` : ""}`;
+      if (visibleWidth(line(names, 0)) > room) break;
       shown += count;
+      // The last name can fit where "and 1 more" didn't.
+      if (visibleWidth(line(names, listing.total - shown)) <= room) row = line(names, listing.total - shown);
     }
-    return `    ${this.theme.description(names ? line(names, listing.total - shown) : `Skills: ${listing.total}`)}${this.theme.hint(command)}`;
+    return `    ${this.theme.description(row)}${this.theme.hint(command)}`;
   }
 
   private selectedServerHasFailureMessage(state: McpPanelViewState): boolean {

@@ -33,6 +33,10 @@ describe("MCP panel skills", () => {
     panel.handleInput("\x12");
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(skillsRow(panel, 60)).toBe("Skills: 1  /mcp-skill demo <skill>");
+    current = listing(["code-review", "lint"]);
+    panel.handleInput("\x12");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(skillsRow(panel, 60)).toBe("Skills: code-review, lint  /mcp-skill demo <skill>");
     panel.dispose();
   });
 
