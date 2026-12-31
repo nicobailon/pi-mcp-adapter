@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computeServerHash } from "../metadata-cache.ts";
+import { computeServerHash, withSessionMetadata } from "../metadata-cache.ts";
 import type { ServerEntry } from "../types.ts";
 
 const CACHE_SHAPE = (entries: Array<[string, { tools: Array<{ name: string }>; resources?: Array<{ name: string; uri: string }>; definition?: ServerEntry; configHash?: string; cachedAt?: number }]>) => ({
@@ -232,6 +232,30 @@ describe("syncNamespaceProxyTools", () => {
     });
 
     expect(registered.has("mcp__context_mode")).toBe(false);
+  });
+
+  it.each([
+    ["a private, zero-TTL listing", { cacheScope: "private" as const, ttlMs: 0 }, Date.now()],
+    ["an expired positive TTL", { ttlMs: 60_000 }, Date.now() - 120_000],
+  ])("registers the same proxies at a fresh start as after a mid-session connect (%s)", async (_label, hints, savedAt) => {
+    const { syncNamespaceProxyTools } = await importSync();
+    const definition = { command: "context-mode" };
+    const config = { mcpServers: { "context-mode": definition } };
+    const listing = { tools: [{ name: "ctx_execute" }], resources: [], configHash: computeServerHash(definition), cachedAt: savedAt, ...hints };
+    const registeredWith = (cache: ReturnType<typeof withSessionMetadata>) => {
+      const { pi, registered } = makePi();
+      syncNamespaceProxyTools({
+        config, cache, envOverride: null, existingDirectNames: new Set(), existingNamespaceNames: new Set(),
+        pi, getState: () => null, getInitPromise: () => null, getPiTools: () => [],
+      });
+      return [...registered.keys()];
+    };
+
+    const midSession = registeredWith(withSessionMetadata({ version: 1, servers: {} }, config, new Map([["context-mode", listing]])));
+    const freshStart = registeredWith({ version: 1, servers: { "context-mode": listing } });
+
+    expect(midSession).toEqual(["mcp__context_mode"]);
+    expect(freshStart).toEqual(midSession);
   });
 
   it("skips servers that are forced direct by MCP_DIRECT_TOOLS env override", async () => {
