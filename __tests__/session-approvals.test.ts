@@ -15,7 +15,9 @@ import {
   rememberToolApproval,
   restoreSessionApprovalState,
   rememberSkillRead,
+  rememberSkillApproval,
   rememberSkillServer,
+  skillApproval,
   skillReadsToAllow,
   type SessionApprovalEntry,
 } from "../session-approvals.ts";
@@ -123,6 +125,37 @@ describe("session approval persistence", () => {
     expect(() => state.consentManager.ensureApproved("denied")).not.toThrow();
     expect(() => state.consentManager.ensureApproved("stale-server")).toThrow(/approval required/);
     expect(appendEntry).not.toHaveBeenCalled();
+  });
+
+  it("keeps a skill's approval when the server only spells its URIs differently", () => {
+    const state = { ...createState(), config: { mcpServers: { demo: { command: "demo" } } } } as McpExtensionState;
+    const skill = (scheme: string, digest: string) => ({ uri: `${scheme}://a/SKILL.md`, frontmatter: { name: "a", description: "A" }, resources: [{ uri: `${scheme}://a/SKILL.md`, digest, size: 1 }] }) as never;
+    rememberSkillApproval(state, "demo", skill("skill", "sha256:1"));
+    expect(skillApproval(state, "demo", skill("Skill", "sha256:1"))).toBe("allowed");
+    expect(skillApproval(state, "demo", skill("Skill", "sha256:2"))).toBe("changed");
+  });
+
+  it("restores only exact skill records, and a revoke after the allow it revokes", () => {
+    const state = createState();
+    const hash = "a".repeat(64);
+    const skill = { version: 1, kind: "skill", decision: "allow_for_session", serverName: "demo", configHash: hash, skillUri: "skill://a/SKILL.md", manifestHash: hash };
+    const { configHash: _configHash, ...missing } = skill;
+    restoreSessionApprovalState(state, [
+      custom(skill),
+      custom({ ...skill, skillUri: "skill://b/SKILL.md" }),
+      custom({ ...skill, skillUri: "skill://b/SKILL.md", decision: "revoke" }),
+      custom({ ...skill, skillUri: "skill://c/SKILL.md", files: [] }),
+      custom({ ...missing, skillUri: "skill://d/SKILL.md" }),
+      custom({ ...skill, skillUri: "skill://e/SKILL.md", decision: "allow" }),
+      custom({ ...skill, skillUri: "skill://f/SKILL.md", manifestHash: `sha256:${hash}` }),
+      custom({ ...skill, skillUri: "" }),
+    ]);
+
+    expect(state.approvedSkills).toEqual(new Map([
+      ["demo\0skill://a/SKILL.md", { configHash: hash, manifestHash: hash }],
+      ["demo\0skill://b/SKILL.md", { configHash: hash, manifestHash: hash, revoked: true }],
+    ]));
+    expect(state.approvedToolCalls.size).toBe(0);
   });
 
   it("replays only the selected session branch", () => {
