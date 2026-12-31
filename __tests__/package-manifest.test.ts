@@ -112,6 +112,10 @@ describe("package.json files", () => {
     expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
     expect(banner).toContain(`@modelcontextprotocol/ext-apps@${pinned} `);
   });
+
+  it("does not ship the README banner image in the npm package", () => {
+    expect(packageJson.files).not.toContain("banner.png");
+  });
 });
 
 describe("package.json dependency policy", () => {
