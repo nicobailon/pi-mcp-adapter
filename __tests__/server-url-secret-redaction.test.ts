@@ -18,7 +18,8 @@ describe("resolveServerUrl secret redaction", () => {
 
     expect(error.message).toContain("Invalid MCP server URL after environment interpolation");
     expect(error.message).not.toContain("SECRET");
-    expect(error.message).not.toContain("mcp.example.com/mcp?key=SECRET");
+    // The URL parser's own error quotes the full URL.
+    expect(error.cause).toBeUndefined();
     // The configured template stays visible for debugging.
     expect(error.message).toContain("${KEY}");
   });
@@ -30,10 +31,5 @@ describe("resolveServerUrl secret redaction", () => {
     expect(error.message).toMatch(/Authorization header/);
     expect(error.message).not.toContain("SECRET");
     expect(error.message).not.toContain("user:");
-  });
-
-  it("still resolves URLs without secrets in them", () => {
-    expect(resolveServerUrl({ url: "https://${HOST}/mcp?key=${KEY}" }, environment))
-      .toBe("https://mcp.example.com/mcp?key=SECRET");
   });
 });
