@@ -34,6 +34,7 @@ import {
   stableStringify,
 } from "./utils.ts";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
+import { modelInputSchema } from "./tool-arguments.ts";
 
 const CACHE_VERSION = 1;
 
@@ -185,6 +186,11 @@ export function outputShapeKey(tool: Pick<CachedTool, "description" | "inputSche
   return stableStringify({ description: tool.description ?? "", inputSchema: tool.inputSchema ?? null });
 }
 
+/** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
+export function cachedOutputShapeKey(tool: CachedTool, definition: Pick<ServerEntry, "toolArguments">): string {
+  return outputShapeKey({ ...tool, inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) });
+}
+
 /**
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
  * and tool. The entry comes from the same read the write replaces, so newer metadata from other Pi processes is kept.
@@ -200,7 +206,7 @@ export function saveObservedOutput(
   updateMetadataCacheFile(servers => {
     const entry = servers[serverName];
     const cachedTool = entry?.tools?.find(tool => tool.name === toolName);
-    if (!entry || !cachedTool || entry.configHash !== configHash || outputShapeKey(cachedTool) !== toolKey) return undefined;
+    if (!entry || !cachedTool || entry.configHash !== configHash || cachedOutputShapeKey(cachedTool, definition) !== toolKey) return undefined;
     return { ...servers, [serverName]: { ...entry, outputShapes: { ...entry.outputShapes, [toolName]: output } } };
   });
 }
@@ -335,7 +341,7 @@ export function reconstructToolMetadata(
   serverName: string,
   entry: ServerCacheEntry,
   prefix: ToolPrefix,
-  definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "excludeTools" | "toolPrefix">,
+  definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "excludeTools" | "toolPrefix" | "toolArguments">,
   configuredServers?: Record<string, ServerEntry>,
   cache?: MetadataCache,
   sharedSelectorCandidateIndex?: ToolSelectorCandidateIndex,
@@ -366,7 +372,7 @@ export function reconstructToolMetadata(
       name,
       originalName: tool.name,
       description: tool.description ?? "",
-      ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+      ...(tool.inputSchema !== undefined ? { inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) } : {}),
       ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
       ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
       ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),

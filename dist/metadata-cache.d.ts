@@ -17,6 +17,8 @@ export declare function computeServerHash(definition: ServerEntry, environment?:
  * the tool's description and input schema still match, since a change there can mean a different result.
  */
 export declare function outputShapeKey(tool: Pick<CachedTool, "description" | "inputSchema">): string;
+/** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
+export declare function cachedOutputShapeKey(tool: CachedTool, definition: Pick<ServerEntry, "toolArguments">): string;
 /**
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
  * and tool. The entry comes from the same read the write replaces, so newer metadata from other Pi processes is kept.
@@ -32,7 +34,7 @@ export declare function parseDirectToolSelectors(selectors: string[]): {
     tools: Map<string, Set<string>>;
 };
 export declare function getMissingConfiguredDirectToolServers(config: McpConfig, cache: MetadataCache | null, envOverride?: string[]): string[];
-export declare function reconstructToolMetadata(serverName: string, entry: ServerCacheEntry, prefix: ToolPrefix, definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "excludeTools" | "toolPrefix">, configuredServers?: Record<string, ServerEntry>, cache?: MetadataCache, sharedSelectorCandidateIndex?: ToolSelectorCandidateIndex): ToolMetadata[];
+export declare function reconstructToolMetadata(serverName: string, entry: ServerCacheEntry, prefix: ToolPrefix, definition: Pick<ServerEntry, "exposeResources" | "includeTools" | "excludeTools" | "toolPrefix" | "toolArguments">, configuredServers?: Record<string, ServerEntry>, cache?: MetadataCache, sharedSelectorCandidateIndex?: ToolSelectorCandidateIndex): ToolMetadata[];
 /**
  * The tool metadata of an Executor server's cached app tools, named by canonical path, after
  * includeTools/excludeTools. Executor's own `tools.executor.*` tools are never app tools, and an

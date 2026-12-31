@@ -1,5 +1,5 @@
 import { logger } from "./logger.js";
-import { outputShapeKey, saveObservedOutput } from "./metadata-cache.js";
+import { cachedOutputShapeKey, outputShapeKey, saveObservedOutput } from "./metadata-cache.js";
 import { formatPropertyName } from "./ts-shape.js";
 const MAX_DEPTH = 6;
 const MAX_ARRAY_SAMPLE = 5;
@@ -70,7 +70,7 @@ export function seedObservedOutputs(state, serverName, entry) {
         const cachedTool = Array.isArray(entry.tools) ? entry.tools.find(tool => tool?.name === toolName) : undefined;
         if (!cachedTool || typeof value !== "object" || value === null)
             continue;
-        const toolKey = outputShapeKey(cachedTool);
+        const toolKey = cachedOutputShapeKey(cachedTool, definition);
         if (byTool.get(toolName)?.toolKey === toolKey)
             continue;
         const { source, shape } = value;

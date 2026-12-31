@@ -35,4 +35,14 @@ describe("bindToolArguments", () => {
     expect(bindToolArguments(referenced, { cloudId: "abc-123" }).ok).toBe(false);
     expect(bindToolArguments({ ...jiraIssue, anyOf: [{ required: ["issueIdOrKey"] }] }, { cloudId: "abc-123" }).ok).toBe(true);
   });
+
+  it("binds a key that a composed part names only inside another argument or as a value", () => {
+    const nested = { ...jiraIssue, anyOf: [{ properties: { filter: { properties: { cloudId: { type: "string" } } } } }] };
+    const enumValue = { ...jiraIssue, oneOf: [{ properties: { field: { enum: ["cloudId"] } } }] };
+    const dependent = { ...jiraIssue, dependentRequired: { issueIdOrKey: ["cloudId"] } };
+
+    expect(bindToolArguments(nested, { cloudId: "abc-123" })).toMatchObject({ ok: true, bound: { cloudId: "abc-123" } });
+    expect(bindToolArguments(enumValue, { cloudId: "abc-123" })).toMatchObject({ ok: true, bound: { cloudId: "abc-123" } });
+    expect(bindToolArguments(dependent, { cloudId: "abc-123" }).ok).toBe(false);
+  });
 });

@@ -9,6 +9,7 @@ import { createToolSelectorCandidateIndex, EXECUTOR_APP_TOOL_CAP, formatPromptCo
 import { resourceNameToToolName } from "./resource-tools.js";
 import { extractToolAnnotations, extractToolUiStreamMode, interpolateEnvRecord, interpolateEnvVars, resolveBearerToken, resolveConfigPath, resolveServerUrl, stableStringify, } from "./utils.js";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.js";
+import { modelInputSchema } from "./tool-arguments.js";
 const CACHE_VERSION = 1;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
@@ -157,6 +158,10 @@ export function computeServerHash(definition, environment = process.env) {
 export function outputShapeKey(tool) {
     return stableStringify({ description: tool.description ?? "", inputSchema: tool.inputSchema ?? null });
 }
+/** outputShapeKey of a cached tool as its server's tool metadata carries it: with the model-facing input schema. */
+export function cachedOutputShapeKey(tool, definition) {
+    return outputShapeKey({ ...tool, inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) });
+}
 /**
  * Saves one tool's observed output shape into its server's cache entry, if the entry matches the running config
  * and tool. The entry comes from the same read the write replaces, so newer metadata from other Pi processes is kept.
@@ -166,7 +171,7 @@ export function saveObservedOutput(serverName, definition, toolName, toolKey, ou
     updateMetadataCacheFile(servers => {
         const entry = servers[serverName];
         const cachedTool = entry?.tools?.find(tool => tool.name === toolName);
-        if (!entry || !cachedTool || entry.configHash !== configHash || outputShapeKey(cachedTool) !== toolKey)
+        if (!entry || !cachedTool || entry.configHash !== configHash || cachedOutputShapeKey(cachedTool, definition) !== toolKey)
             return undefined;
         return { ...servers, [serverName]: { ...entry, outputShapes: { ...entry.outputShapes, [toolName]: output } } };
     });
@@ -310,7 +315,7 @@ export function reconstructToolMetadata(serverName, entry, prefix, definition, c
             name,
             originalName: tool.name,
             description: tool.description ?? "",
-            ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+            ...(tool.inputSchema !== undefined ? { inputSchema: modelInputSchema(tool.inputSchema, definition.toolArguments) } : {}),
             ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
             ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
             ...(tool.uiVisibility !== undefined ? { uiVisibility: tool.uiVisibility } : {}),
