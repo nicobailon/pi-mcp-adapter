@@ -903,11 +903,11 @@ export interface ServerCacheEntry {
   ttlMs?: ListToolsResult["ttlMs"];
   cacheScope?: ListToolsResult["cacheScope"];
   /**
-   * The skills the server listed (io.modelcontextprotocol/skills), with the listing's cache hints. `total` counts every skill
-   * listed when `listed` holds fewer. Absent for a server that doesn't declare the extension. A private or zero-TTL listing
-   * stays in the session that made it, and one older than `ttlMs` is not shown.
+   * The skills the server listed (io.modelcontextprotocol/skills). `total` counts every skill listed when `listed` holds
+   * fewer. Absent for a server that doesn't declare the extension. `expiresAt` is fixed when the listing is fetched, because
+   * the entry is saved again for other reasons. A private or already expired listing stays in the session that made it.
    */
-  skills?: { listed: CachedSkill[]; total?: number; ttlMs?: number; cacheScope?: "public" | "private" };
+  skills?: { listed: CachedSkill[]; total?: number; expiresAt?: number; cacheScope?: "public" | "private" };
   /**
    * Result shapes (field names and types, never values) seen from tools without an outputSchema,
    * keyed by original tool name. Dropped when the server config or that tool's description or input schema changes.

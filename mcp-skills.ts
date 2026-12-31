@@ -141,7 +141,7 @@ async function listSkills(state: McpExtensionState, serverName: string, skills: 
   const connection = state.manager.getConnection(serverName);
   if (connection?.status === "connected") {
     // What mcp({ server }), mcp({}) and completions show, and the cache, follow this listing.
-    Object.assign(connection, { skills: listed, skillListHints: { ...(ttlMs !== undefined ? { ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) }, skillDiscoveryFailed: false });
+    Object.assign(connection, { skills: listed, skillListHints: { ...(ttlMs !== undefined ? { expiresAt: Date.now() + ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) }, skillDiscoveryFailed: false });
     updateMetadataCache(state, serverName);
   }
   const lines = skillLines(listed.map(({ uri, frontmatter: { name, description } }) => ({ uri, name, description })));

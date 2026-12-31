@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createMcpAdapter } from "../index.ts";
 
@@ -67,7 +67,7 @@ beforeAll(async () => {
   process.env.PI_CODING_AGENT_DIR = join(root, "agent");
   adapter = createMcpAdapter({ config: {
     mcpServers: {
-      demo: server("demo"), plain: server("plain", "none"), failing: server("failing", "list-error"), down: server("down", "list-down"),
+      demo: server("demo"), plain: server("plain", "none"), failing: server("failing", "list-error"), down: server("down", "list-down"), late: server("late", "late"),
       hanging: server("hanging", "list-hang", { requestTimeoutMs: 1000 }), private: server("private", "private"), ttl: server("ttl", "ttl"),
       bydir: server("bydir", "by-dir"), grow: server("grow", "grow"), hostile: server("hostile", "hostile"), many: server("many", "many"),
     },
@@ -131,12 +131,27 @@ describe("skills listed at connect", () => {
     expect(await mcp(first, { server: "private" })).toContain("Skills: 6.");
     expect(await mcp(first, { server: "ttl" })).toContain("Skills: 6.");
     expect(cacheEntry("private")).not.toHaveProperty("skills");
-    expect(cacheEntry("ttl").skills).toMatchObject({ ttlMs: 1 });
+    expect(cacheEntry("ttl")).not.toHaveProperty("skills");
 
     const restarted = await startSession();
     expect(await mcp(restarted, { server: "private" })).toBe('Server "private" has no cached tools (not connected).');
     expect(await mcp(restarted, { server: "ttl" })).toBe('Server "ttl" has no cached tools (not connected).');
   });
+
+  it("doesn't extend a listing's expiry when the entry is saved again", async () => {
+    // The server lists its skills for a minute, and changes its tools half a second later while still connected.
+    await mcp(first, { connect: "late" });
+    await vi.waitFor(() => expect(cacheEntry("late").tools).toHaveLength(1), { timeout: 5_000 });
+    const { cachedAt, skills } = cacheEntry("late");
+    expect(cachedAt + 60_000 - skills.expiresAt).toBeGreaterThan(400);
+    expect(await mcp(await startSession(), { server: "late" })).toContain("Skills: 6.");
+
+    const file = join(root, "agent", "mcp-cache.json");
+    const cache = JSON.parse(readFileSync(file, "utf8"));
+    cache.servers.late.skills.expiresAt = Date.now() - 1;
+    writeFileSync(file, JSON.stringify(cache));
+    expect(await mcp(await startSession(), { server: "late" })).not.toContain("Skills:");
+  }, 20_000);
 
   it("shows them after a restart without connecting, and completes a unique name by name and a shared one by URI", async () => {
     const before = methods("demo").length;
@@ -183,5 +198,7 @@ describe("skills listed at connect", () => {
     expect(text.split("\n").filter(line => line.startsWith("- "))).toHaveLength(50);
     expect(text).toContain('Skills: 1006.');
     expect(text).toContain('[50 of 1006 skills shown. mcp({ action: "skill", server: "many" }) lists them all.]');
+    // A name can be shared with a skill that was cut, so it isn't offered as unique.
+    expect(complete(first, "many guide")).toEqual([{ value: "many skill://guide/SKILL.md ", label: "guide", description: "skill://guide/SKILL.md" }]);
   });
 });

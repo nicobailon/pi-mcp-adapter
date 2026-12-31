@@ -180,10 +180,10 @@ export function saveMetadataCache(
   });
 }
 
-/** A private or zero-TTL listing's Executor app catalog, and a private or zero-TTL skills listing, stay in the session that fetched them. */
+/** A private or zero-TTL listing's Executor app catalog, and a private or expired skills listing, stay in the session that fetched them. */
 function withoutSessionOnlyCatalog(entry: ServerCacheEntry): ServerCacheEntry {
   let persisted = entry;
-  if (entry.skills?.cacheScope === "private" || entry.skills?.ttlMs === 0) {
+  if (entry.skills && (entry.skills.cacheScope === "private" || !listedSkills(entry.skills))) {
     const { skills: _sessionOnly, ...rest } = entry;
     persisted = rest;
   }
@@ -618,7 +618,7 @@ export function serializeResources(resources: McpResource[]): CachedResource[] {
  */
 export function serializeSkills(
   skills: ReadonlyArray<{ uri: string; frontmatter: { name: string; description: string } }>,
-  hints: { ttlMs?: number; cacheScope?: "public" | "private" } = {},
+  hints: { expiresAt?: number; cacheScope?: "public" | "private" } = {},
 ): NonNullable<ServerCacheEntry["skills"]> {
   const listed = skills.filter(skill => skill.uri.length <= MAX_SKILL_URI).slice(0, MAX_CACHED_SKILLS).map(({ uri, frontmatter }) => ({
     uri, name: frontmatter.name.slice(0, MAX_SKILL_NAME), description: frontmatter.description.slice(0, MAX_SKILL_DESCRIPTION),
@@ -632,25 +632,14 @@ export function serializeSkills(
  * @internal
  */
 export function listedSkills(
-  entry: Pick<ServerCacheEntry, "skills" | "cachedAt"> | undefined,
+  listing: ServerCacheEntry["skills"],
   now = Date.now(),
 ): { skills: CachedSkill[]; total: number } | undefined {
-  const listing = entry?.skills;
   if (!Array.isArray(listing?.listed)) return undefined;
-  if (typeof listing.ttlMs === "number" && entry!.cachedAt + listing.ttlMs <= now) return undefined;
+  if (typeof listing.expiresAt === "number" && listing.expiresAt <= now) return undefined;
   const skills = listing.listed.filter((skill: Partial<CachedSkill> | null) =>
     typeof skill?.uri === "string" && typeof skill.name === "string" && typeof skill.description === "string");
   return { skills, total: Math.max(typeof listing.total === "number" ? listing.total : 0, skills.length) };
-}
-
-/**
- * An entry's skills for a new entry whose own listing failed, expiring when they would have.
- * @internal
- */
-export function keptSkills(entry: ServerCacheEntry | undefined): ServerCacheEntry["skills"] {
-  if (!entry?.skills || !listedSkills(entry)) return undefined;
-  const { ttlMs } = entry.skills;
-  return ttlMs === undefined ? entry.skills : { ...entry.skills, ttlMs: entry.cachedAt + ttlMs - Date.now() };
 }
 
 export function serializePrompts(prompts: McpPrompt[]): CachedPrompt[] {

@@ -153,10 +153,10 @@ export function saveMetadataCache(cache, options = {}) {
         return next;
     });
 }
-/** A private or zero-TTL listing's Executor app catalog, and a private or zero-TTL skills listing, stay in the session that fetched them. */
+/** A private or zero-TTL listing's Executor app catalog, and a private or expired skills listing, stay in the session that fetched them. */
 function withoutSessionOnlyCatalog(entry) {
     let persisted = entry;
-    if (entry.skills?.cacheScope === "private" || entry.skills?.ttlMs === 0) {
+    if (entry.skills && (entry.skills.cacheScope === "private" || !listedSkills(entry.skills))) {
         const { skills: _sessionOnly, ...rest } = entry;
         persisted = rest;
     }
@@ -541,24 +541,13 @@ export function serializeSkills(skills, hints = {}) {
  * A corrupt cache file can hold anything, so rows without a string URI, name and description are left out.
  * @internal
  */
-export function listedSkills(entry, now = Date.now()) {
-    const listing = entry?.skills;
+export function listedSkills(listing, now = Date.now()) {
     if (!Array.isArray(listing?.listed))
         return undefined;
-    if (typeof listing.ttlMs === "number" && entry.cachedAt + listing.ttlMs <= now)
+    if (typeof listing.expiresAt === "number" && listing.expiresAt <= now)
         return undefined;
     const skills = listing.listed.filter((skill) => typeof skill?.uri === "string" && typeof skill.name === "string" && typeof skill.description === "string");
     return { skills, total: Math.max(typeof listing.total === "number" ? listing.total : 0, skills.length) };
-}
-/**
- * An entry's skills for a new entry whose own listing failed, expiring when they would have.
- * @internal
- */
-export function keptSkills(entry) {
-    if (!entry?.skills || !listedSkills(entry))
-        return undefined;
-    const { ttlMs } = entry.skills;
-    return ttlMs === undefined ? entry.skills : { ...entry.skills, ttlMs: entry.cachedAt + ttlMs - Date.now() };
 }
 export function serializePrompts(prompts) {
     return (prompts ?? [])

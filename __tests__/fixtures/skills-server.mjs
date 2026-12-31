@@ -7,7 +7,8 @@ import readline from "node:readline";
 // SKILLS_MODE: "none" declares no skills, "tamper" serves SKILL.md bytes the entry doesn't describe, "tamper-files"
 // does that to every other file, "frontmatter" lists an entry whose frontmatter differs from the served SKILL.md,
 // "hostile" adds skills whose description, paths, mime type, error message and file text try to speak as the adapter.
-// "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "private" and "ttl" mark the listing
+// "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "late" marks the listing valid for a minute
+// and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
 // "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists.
 const mode = process.env.SKILLS_MODE ?? "";
@@ -63,6 +64,7 @@ let listings = 0;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const invalid = (id, message) => send({ id, error: { code: -32602, message } });
+let lateTool = false;
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
@@ -73,20 +75,21 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialize":
       return send({ id, result: {
         protocolVersion: params.protocolVersion,
-        capabilities: { tools: {}, resources: {}, ...(mode === "none" ? {} : { extensions: { "io.modelcontextprotocol/skills": {} } }) },
+        capabilities: { tools: { listChanged: mode === "late" }, resources: {}, ...(mode === "none" ? {} : { extensions: { "io.modelcontextprotocol/skills": {} } }) },
         serverInfo: { name: "skills-fixture", version: "1.0.0" },
       } });
     case "tools/list":
-      return send({ id, result: { tools: mode.startsWith("list-") ? [{ name: "echo", inputSchema: { type: "object" } }] : [] } });
+      return send({ id, result: { tools: mode.startsWith("list-") || lateTool ? [{ name: "echo", inputSchema: { type: "object" } }] : [] } });
     case "resources/list":
       return send({ id, result: { resources: [] } });
     case "skills/list":
       if (mode === "list-error" || (mode === "list-down" && existsSync(`${process.env.SKILLS_LOG}.down`))) return send({ id, error: { code: -32603, message: "skills are down" } });
       if (mode === "list-hang") return;
       if (mode === "grow") addSkill(`listed-${++listings}`, { name: `listed-${listings}`, description: "Grows" }, "Grows.\n");
+      if (mode === "late") setTimeout(() => { lateTool = true; send({ method: "notifications/tools/list_changed" }); }, 500);
       return send({ id, result: {
         skills: skills.filter(({ listed }) => listed).map(({ entry }) => entry),
-        ...(mode === "private" ? { cacheScope: "private" } : mode === "ttl" ? { ttlMs: 1 } : {}),
+        ...(mode === "private" ? { cacheScope: "private" } : mode === "ttl" ? { ttlMs: 1 } : mode === "late" ? { ttlMs: 60_000 } : {}),
       } });
     case "skills/get":
       return skill ? send({ id, result: { skill: skill.entry } }) : invalid(id, `No skill is served at ${params?.uri}`);

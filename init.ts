@@ -22,7 +22,6 @@ import {
   saveMetadataCache,
   serializePrompts,
   serializeResources,
-  keptSkills,
   serializeSkills,
   serializeTools,
   withSessionMetadata,
@@ -799,7 +798,7 @@ function captureMetadata(
     ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.executorApps : undefined);
   // A failed skills listing keeps the one this session or a valid cache entry already has.
   const skills = connection.skillDiscoveryFailed
-    ? keptSkills(sessionFallback ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry : undefined))
+    ? sessionFallback ? sessionFallback.skills : existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.skills : undefined
     : connection.skills && serializeSkills(connection.skills, connection.skillListHints);
   const listedIn = listingDirectory(definition, state.cwd);
   const entry: ServerCacheEntry = {
@@ -819,9 +818,9 @@ function captureMetadata(
 
   (state.sessionMetadata ??= new Map()).set(serverName, entry);
   if (skills) {
-    // This session's own listing is shown for the whole session, as its tools are.
-    const { ttlMs: _ttl, ...sessionListing } = skills;
-    (state.skillListings ??= new Map()).set(serverName, { skills: sessionListing, cachedAt: entry.cachedAt });
+    // A listing this connection made is shown for the whole session, as its tools are; one kept from before still expires.
+    const { expiresAt: _expiresAt, ...ownListing } = skills;
+    (state.skillListings ??= new Map()).set(serverName, connection.skillDiscoveryFailed ? skills : ownListing);
   } else {
     state.skillListings?.delete(serverName);
   }
@@ -1063,7 +1062,7 @@ function restoreCachedMetadata(
   if (Array.isArray(entry.resources)) state.resourceCounts.set(serverName, entry.resources.length);
   if (entry.prompts?.length) state.promptMetadata.set(serverName, reconstructPromptMetadata(serverName, entry.prompts, prefix, definition));
   if (entry.instructions) state.serverInstructions.set(serverName, entry.instructions);
-  if (entry.skills) (state.skillListings ??= new Map()).set(serverName, { skills: entry.skills, cachedAt: entry.cachedAt });
+  if (entry.skills) (state.skillListings ??= new Map()).set(serverName, entry.skills);
   seedObservedOutputs(state, serverName, entry);
 }
 

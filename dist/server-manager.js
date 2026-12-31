@@ -1662,7 +1662,7 @@ export class McpServerManager {
             if (!skills.supported)
                 return undefined;
             const { skills: listed, ttlMs, cacheScope } = await skills.list(undefined, requestOptions);
-            const skillListHints = { ...(ttlMs !== undefined ? { ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) };
+            const skillListHints = { ...(ttlMs !== undefined ? { expiresAt: Date.now() + ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) };
             return { skills: listed, skillListHints, skillDiscoveryFailed: false };
         }
         catch (error) {

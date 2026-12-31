@@ -2419,10 +2419,12 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         .map(({ entry }) => ({ uri: entry.uri, name: entry.frontmatter.name, ref: entry.uri }));
       // Before the session's MCP runtime starts, the cache file has what the server listed.
       const cached = state ? undefined : loadMetadataCache(sessionDirectory)?.servers[serverPrefix];
-      const listed = listedSkills(state ? state.skillListings?.get(serverPrefix) : cached && isServerCacheValid(cached, definition) ? cached : undefined)?.skills ?? [];
+      const { skills: listed, total } = listedSkills(state ? state.skillListings?.get(serverPrefix) : cached && isServerCacheValid(cached, definition) ? cached.skills : undefined) ?? { skills: [], total: 0 };
+      // A cut listing can't tell whether a name is unique.
+      const unique = (name: string) => listed.length === total && listed.filter(each => each.name === name).length === 1;
       const items = [
         ...listed.filter(skill => !loaded.some(each => each.uri === skill.uri))
-          .map(skill => ({ ...skill, ref: listed.filter(each => each.name === skill.name).length === 1 ? skill.name : skill.uri })),
+          .map(skill => ({ ...skill, ref: unique(skill.name) ? skill.name : skill.uri })),
         ...loaded,
       ].filter(({ name, uri }) => name.startsWith(skillPrefix) || uri.startsWith(skillPrefix))
         .map(({ name, uri, ref }) => ({ value: `${serverPrefix} ${ref} `, label: sanitizeTerminalText(name), description: sanitizeTerminalText(uri) }));

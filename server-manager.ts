@@ -235,7 +235,7 @@ export interface ServerConnection {
   promptDiscoveryFailed?: boolean;
   /** Skills listed at connect; absent when the server doesn't declare io.modelcontextprotocol/skills. */
   skills?: Skill[];
-  skillListHints?: { ttlMs?: number; cacheScope?: "public" | "private" };
+  skillListHints?: { expiresAt?: number; cacheScope?: "public" | "private" };
   /** True when skills were declared but skills/list failed. */
   skillDiscoveryFailed?: boolean;
   instructions?: string;
@@ -2031,7 +2031,7 @@ export class McpServerManager {
       const skills = new SkillsClient(client, { skipInvalid: true });
       if (!skills.supported) return undefined;
       const { skills: listed, ttlMs, cacheScope } = await skills.list(undefined, requestOptions);
-      const skillListHints = { ...(ttlMs !== undefined ? { ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) };
+      const skillListHints = { ...(ttlMs !== undefined ? { expiresAt: Date.now() + ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) };
       return { skills: listed, skillListHints, skillDiscoveryFailed: false };
     } catch (error) {
       if (requestOptions?.signal?.aborted) throwIfAborted(requestOptions.signal);

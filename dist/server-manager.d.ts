@@ -28,7 +28,7 @@ export interface ServerConnection {
     /** Skills listed at connect; absent when the server doesn't declare io.modelcontextprotocol/skills. */
     skills?: Skill[];
     skillListHints?: {
-        ttlMs?: number;
+        expiresAt?: number;
         cacheScope?: "public" | "private";
     };
     /** True when skills were declared but skills/list failed. */
