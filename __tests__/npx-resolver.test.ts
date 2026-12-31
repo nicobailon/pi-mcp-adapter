@@ -93,7 +93,10 @@ describe("npx-resolver", () => {
       };
     });
     vi.doMock("cross-spawn", () => ({
-      default: vi.fn(() => {
+      spawn: vi.fn(() => {
+        throw new Error("npm unavailable");
+      }),
+      spawnSync: vi.fn(() => {
         throw new Error("npm unavailable");
       }),
     }));
@@ -208,16 +211,15 @@ describe("npx-resolver", () => {
     delete process.env.NPM_CONFIG_CACHE;
 
     const binPath = writeCachedPackage(npmCache, "demo-pkg");
-    const crossSpawn = vi.fn();
-    const sync = vi.fn(() => ({ status: 0, stdout: `${npmCache}\n` }));
-    Object.assign(crossSpawn, { sync });
-    vi.doMock("cross-spawn", () => ({ default: crossSpawn }));
+    const spawn = vi.fn();
+    const spawnSync = vi.fn(() => ({ status: 0, stdout: `${npmCache}\n` }));
+    vi.doMock("cross-spawn", () => ({ spawn, spawnSync }));
 
     const { resolveNpxBinary } = await import("../npx-resolver.ts");
     const result = await resolveNpxBinary("npx", ["-y", "demo-pkg"]);
 
-    expect(sync).toHaveBeenCalledWith("npm", ["config", "get", "cache"], { encoding: "utf-8" });
-    expect(crossSpawn).not.toHaveBeenCalled();
+    expect(spawnSync).toHaveBeenCalledWith("npm", ["config", "get", "cache"], { encoding: "utf-8" });
+    expect(spawn).not.toHaveBeenCalled();
     expect(result?.binPath).toBe(binPath);
   });
 
@@ -237,18 +239,17 @@ describe("npx-resolver", () => {
         return proc;
       }),
     };
-    const crossSpawn = vi.fn(() => {
+    const spawn = vi.fn(() => {
       writeCachedPackage(npmCache, "demo-pkg");
       return proc;
     });
-    const sync = vi.fn(() => ({ status: 0, stdout: `${npmCache}\n` }));
-    Object.assign(crossSpawn, { sync });
-    vi.doMock("cross-spawn", () => ({ default: crossSpawn }));
+    const spawnSync = vi.fn(() => ({ status: 0, stdout: `${npmCache}\n` }));
+    vi.doMock("cross-spawn", () => ({ spawn, spawnSync }));
 
     const { resolveNpxBinary } = await import("../npx-resolver.ts");
     const result = await resolveNpxBinary("npx", ["-y", "demo-pkg"]);
 
-    expect(crossSpawn).toHaveBeenCalledWith(
+    expect(spawn).toHaveBeenCalledWith(
       "npm",
       ["exec", "--yes", "--package", "demo-pkg", "--", "node", "-e", "1"],
       { stdio: "ignore" },
