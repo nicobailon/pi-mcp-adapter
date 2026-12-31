@@ -951,7 +951,6 @@ describe("UiServer", () => {
       const params = {
         type: "intent",
         intent: "call_tool",
-        _piGeneratedToolCallIntent: true,
         params: { tool: "app_only", reason: "user-requested" },
       };
 
