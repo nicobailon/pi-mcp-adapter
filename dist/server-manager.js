@@ -14,7 +14,7 @@ import { logger } from "./logger.js";
 import { RESOURCE_MIME_TYPE } from "./ui-app-bridge-helpers.js";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
 import { McpOAuthProvider } from "./mcp-oauth-provider.js";
-import { explainRegistrationRejection, extractOAuthConfig } from "./mcp-auth-flow.js";
+import { explainMissingRegistrationEndpoint, explainRegistrationRejection, extractOAuthConfig, MissingRegistrationEndpointError, } from "./mcp-auth-flow.js";
 import { captureOAuthAuthority, inspectAuthForUrl, invalidateAuthEntryCache, } from "./mcp-auth.js";
 import { getBearerTokenForUrl } from "./mcp-bearer-store.js";
 import { handleSamplingRequest, registerSamplingHandler } from "./sampling-handler.js";
@@ -1158,6 +1158,9 @@ export class McpServerManager {
         // The transport's OAuth provider can register a client during connect, bypassing startAuth.
         if (error instanceof RegistrationRejectedError)
             return explainRegistrationRejection(error, resolveServerUrl(definition));
+        // Already names the cause; a probe suffix would only blur it.
+        if (error instanceof MissingRegistrationEndpointError)
+            return error;
         const originalMessage = error instanceof Error ? error.message : String(error);
         if (networkFailureCodes(error, ["ECONNREFUSED"]).length > 0 && isLoopbackUrl(resolveServerUrl(definition))) {
             const url = new URL(resolveServerUrl(definition));
@@ -1583,7 +1586,9 @@ export class McpServerManager {
                     kind = "sse";
                     continue;
                 }
-                throw result.error;
+                // The transport's OAuth provider can try to register a client during connect, bypassing startAuth.
+                throw explainMissingRegistrationEndpoint(result.error, "provider" in authState ? authState.provider : undefined)
+                    ?? result.error;
             }
         }
         finally {
