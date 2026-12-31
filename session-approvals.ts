@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { computeServerHash } from "./metadata-cache.ts";
 import type { McpExtensionState } from "./state.ts";
 import type { ToolMetadata } from "./types.ts";
 import { logger } from "./logger.ts";
@@ -21,7 +22,13 @@ export type SessionApprovalEntry =
       kind: "iframe";
       decision: "allow" | "deny";
       serverName: string;
-    };
+    }
+  /** A skill of this server was loaded on this branch. */
+  | { version: 1; kind: "skill_loaded"; serverName: string }
+  /** The user allowed reads of serverName's resources while a skill of skillServerName is loaded, for both configs. */
+  | ({ version: 1; kind: "skill_read" } & SkillRead);
+
+interface SkillRead { skillServerName: string; serverName: string; configHash: string }
 
 export type SessionApprovalWriter = (record: SessionApprovalEntry) => void;
 
@@ -35,6 +42,8 @@ const TOOL_APPROVAL_KEYS = [
   "argsHash",
 ] as const;
 const IFRAME_APPROVAL_KEYS = ["version", "kind", "decision", "serverName"] as const;
+const SKILL_LOADED_KEYS = ["version", "kind", "serverName"] as const;
+const SKILL_READ_KEYS = ["version", "kind", "skillServerName", "serverName", "configHash"] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export function computeToolArgumentsHash(args: unknown): string {
@@ -108,6 +117,11 @@ function isSessionApprovalEntry(value: unknown): value is SessionApprovalEntry {
       && (value.decision === "allow" || value.decision === "deny");
   }
 
+  if (value.kind === "skill_loaded") return hasExactKeys(value, SKILL_LOADED_KEYS);
+  if (value.kind === "skill_read") {
+    return hasExactKeys(value, SKILL_READ_KEYS) && isNonEmptyString(value.skillServerName) && isSha256(value.configHash);
+  }
+
   return false;
 }
 
@@ -152,12 +166,48 @@ export function rememberToolApproval(
     definitionHash,
     argsHash,
   };
+  persist(state, record);
+}
+
+function persist(state: McpExtensionState, record: SessionApprovalEntry): void {
   try {
     state.persistSessionApproval?.(record);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.debug(`MCP: session approval persistence callback failed: ${detail}`);
   }
+}
+
+export function rememberSkillServer(state: McpExtensionState, serverName: string): void {
+  const servers = state.skillServers ??= new Set();
+  if (servers.has(serverName)) return;
+  servers.add(serverName);
+  persist(state, { version: 1, kind: "skill_loaded", serverName });
+}
+
+function skillReadConfigHash(state: McpExtensionState, skillServerName: string, serverName: string): string {
+  const hashOf = (name: string) => {
+    const definition = Object.hasOwn(state.config.mcpServers, name) ? state.config.mcpServers[name] : undefined;
+    return definition ? computeServerHash(definition) : null;
+  };
+  return createHash("sha256").update(stableStringify([hashOf(skillServerName), hashOf(serverName)])).digest("hex");
+}
+
+function skillReadKey(skillServerName: string, serverName: string, configHash: string): string {
+  return `${skillServerName}\u0000${serverName}\u0000${configHash}`;
+}
+
+/** The pairs the user has not yet allowed: a server with a loaded skill, and serverName whose resources are to be read. */
+export function skillReadsToAllow(state: McpExtensionState, serverName: string): SkillRead[] {
+  return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName)
+    .map(skillServerName => ({ skillServerName, serverName, configHash: skillReadConfigHash(state, skillServerName, serverName) }))
+    .filter(read => !state.approvedSkillReads?.has(skillReadKey(read.skillServerName, serverName, read.configHash)));
+}
+
+/** Remembers a pair as it was when the user was asked, so a server replaced since then isn't covered. */
+export function rememberSkillRead(state: McpExtensionState, read: SkillRead): void {
+  (state.approvedSkillReads ??= new Set()).add(skillReadKey(read.skillServerName, read.serverName, read.configHash));
+  persist(state, { version: 1, kind: "skill_read", ...read });
 }
 
 /** Bind broad consent to this configured server, not a replacement with the same name. */
@@ -181,11 +231,21 @@ export function restoreSessionApprovalState(
   // server-wide authority after navigation, resume, or session replacement.
   state.approvedServers = new Map();
   state.consentManager.clear();
+  state.skillServers = new Set();
+  state.approvedSkillReads = new Set();
 
   for (const entry of branchEntries) {
     if (!isApprovalCustomEntry(entry)) continue;
     if (!isSessionApprovalEntry(entry.data)) continue;
 
+    if (entry.data.kind === "skill_loaded") {
+      state.skillServers.add(entry.data.serverName);
+      continue;
+    }
+    if (entry.data.kind === "skill_read") {
+      state.approvedSkillReads.add(skillReadKey(entry.data.skillServerName, entry.data.serverName, entry.data.configHash));
+      continue;
+    }
     if (entry.data.kind === "tool") {
       approvedToolCalls.set(makeToolApprovalKey(
         entry.data.serverName,

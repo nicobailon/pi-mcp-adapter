@@ -22,14 +22,14 @@ const skillRequests = (server: string) => (existsSync(logOf(server)) ? readFileS
   .map(line => JSON.parse(line) as { method: string; uri?: string })
   .filter(request => request.method.startsWith("skills/") || request.method === "resources/read");
 
-async function startSession(adapter: ReturnType<typeof createMcpAdapter>, withUI: boolean): Promise<Session> {
+async function startSession(adapter: ReturnType<typeof createMcpAdapter>, withUI: boolean, sessionManager = SessionManager.inMemory(root)): Promise<Session> {
   const agentDir = join(root, "agent");
   const settingsManager = SettingsManager.inMemory();
   let api: ExtensionAPI | undefined;
   const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, extensionFactories: [adapter, (pi) => { api = pi; }] });
   await loader.reload();
   const { session } = await createAgentSession({
-    cwd: root, agentDir, resourceLoader: loader, sessionManager: SessionManager.inMemory(root), settingsManager, noTools: "builtin",
+    cwd: root, agentDir, resourceLoader: loader, sessionManager, settingsManager, noTools: "builtin",
   });
   sessions.push(session);
   apis.set(session, api!);
@@ -46,7 +46,7 @@ async function mcp(session: Session, params: Record<string, unknown>) {
   const result = await mcpTool(session).execute("call", params, undefined, undefined, session.extensionRunner.createContext());
   return { ...result, text: result.content.map(block => block.type === "text" ? block.text : "").join("") };
 }
-const server = (name: string, mode = "") => ({ command: process.execPath, args: [fixture], env: { SKILLS_LOG: logOf(name), SKILLS_MODE: mode } });
+const server = (name: string, mode = "", env = {}) => ({ command: process.execPath, args: [fixture], env: { SKILLS_LOG: logOf(name), SKILLS_MODE: mode, ...env } });
 
 let adapter: ReturnType<typeof createMcpAdapter>;
 let session: Session;
@@ -59,6 +59,7 @@ beforeAll(async () => {
     mcpServers: {
       demo: server("demo"), tampered: server("tampered", "tamper"), changed: server("changed", "frontmatter"), plain: server("plain", "none"),
       tamperedFiles: server("tamperedFiles", "tamper-files"), hostile: server("hostile", "hostile"),
+      notes: server("notes", "", { SKILLS_RESOURCE: "notes" }), direct: { ...server("direct", "", { SKILLS_RESOURCE: "direct" }), directTools: true },
     },
     settings: { sampling: false, elicitation: false, outputGuard: { maxLines: 8 } },
   } });
@@ -358,4 +359,89 @@ describe('mcp({ action: "skill" })', () => {
     expect(JSON.stringify({ description, parameters, promptSnippet, promptGuidelines })).not.toMatch(/skill/i);
     expect((await mcp(session, { action: "nope" })).text).toContain("'save-script', or 'skill'.");
   });
+});
+
+describe("resource reads of another server while a skill is loaded", () => {
+  const read = async (target: Session, server: string) => {
+    const tool = target.extensionRunner.getAllRegisteredTools().find(each => each.definition.name === `${server}_read_${server}`);
+    const result = tool
+      ? await tool.definition.execute("read", {}, undefined, undefined, target.extensionRunner.createContext())
+      : await mcpTool(target).execute("read", { tool: `${server}_read_${server}` }, undefined, undefined, target.extensionRunner.createContext());
+    return result.content.map(block => block.type === "text" ? block.text : "").join("");
+  };
+  const reads = (server: string) => skillRequests(server).filter(request => request.uri === `note://${server}`).length;
+  const refused = (skillServers: string) => 'MCP tool "read_notes" on server "notes" was blocked by the approval gate; it was not executed. This does not by itself mean the user rejected it.\n'
+    + `Reason: The user did not allow reading resources of MCP server "notes" while a skill from ${skillServers} is loaded.`;
+
+  it("asks nothing before a skill is loaded, then once per pair before the read is sent, and sends nothing after a no", async () => {
+    const target = await startSession(adapter, true);
+    expect(await read(target, "notes")).toBe("Notes of notes.");
+    expect(select).not.toHaveBeenCalled();
+    await run(target, "demo code-review");
+    await run(target, "tamperedFiles code-review");
+    const before = reads("notes");
+    const sentBefore: number[][] = [];
+    select.mockReset().mockImplementation(async () => (sentBefore.push([reads("notes"), reads("direct")]), "Deny"));
+
+    expect(await read(target, "notes")).toBe(refused('MCP servers "demo", "tamperedFiles"'));
+    expect(select.mock.calls).toEqual([[[
+      'Allow reading resources of MCP server "notes" while a skill from MCP servers "demo", "tamperedFiles" is loaded?',
+      "",
+      'The model wants to read note://notes from "notes". The skill\'s instructions come from MCP servers "demo", "tamperedFiles" and could lead the model to bring data from "notes" into this conversation.',
+      "",
+      'If you allow it, the model can read any resource of "notes" while a skill from MCP servers "demo", "tamperedFiles" is loaded, without asking again in this session.',
+    ].join("\n"), ["Deny", "Allow for this session"], { signal: expect.any(AbortSignal) }]]);
+    select.mockImplementation(async () => {
+      sentBefore.push([reads("notes"), reads("direct")]);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return "Allow for this session";
+    });
+    expect(await Promise.all([read(target, "notes"), read(target, "notes")])).toEqual(["Notes of notes.", "Notes of notes."]);
+    expect(await read(target, "direct")).toBe("Notes of direct.");
+    expect(await read(target, "notes")).toBe("Notes of notes.");
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(sentBefore).toEqual([[before, 0], [before, 0], [before + 2, 0]]);
+    expect(reads("notes")).toBe(before + 3);
+  }, 30_000);
+
+  it("doesn't ask for a read of the skill's own server", async () => {
+    const target = await startSession(adapter, true);
+    await run(target, "notes code-review");
+    expect(await read(target, "notes")).toBe("Notes of notes.");
+    expect(select).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  it("asks again when a server is replaced while the question is open", async () => {
+    const target = await startSession(adapter, true);
+    const pi = apis.get(target)!;
+    const registration = registerMcpServer({ pi, name: "swapped", definition: server("swapped") });
+    await run(target, "swapped code-review");
+    const before = reads("notes");
+    select.mockReset().mockResolvedValue("Deny").mockImplementationOnce(async () => {
+      await registration.dispose();
+      registerMcpServer({ pi, name: "swapped", definition: { ...server("swapped"), cwd: root } });
+      return "Allow for this session";
+    });
+    expect(await read(target, "notes")).toBe(refused('MCP server "swapped"'));
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(reads("notes")).toBe(before);
+  }, 20_000);
+
+  it("follows the session's branch, and refuses without a UI", async () => {
+    const target = await startSession(adapter, true);
+    await run(target, "demo code-review");
+    const skillEntry = target.sessionManager.getLeafId()!;
+    const headless = await startSession(adapter, false, target.sessionManager);
+    expect(await read(headless, "notes")).toBe('MCP tool "read_notes" on server "notes" is approval-gated and requires an interactive session.');
+    select.mockReset().mockResolvedValue("Allow for this session");
+    expect(await read(target, "notes")).toBe("Notes of notes.");
+    const allowedEntry = target.sessionManager.getLeafId()!;
+
+    await target.navigateTree(skillEntry);
+    select.mockResolvedValue("Deny");
+    expect(await read(target, "notes")).toBe(refused('MCP server "demo"'));
+    await target.navigateTree(allowedEntry);
+    expect(await read(target, "notes")).toBe("Notes of notes.");
+    expect(select).toHaveBeenCalledTimes(2);
+  }, 30_000);
 });

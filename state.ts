@@ -84,6 +84,10 @@ export interface McpExtensionState {
   /** Entries of the MCP skills loaded in this session, keyed by server and SKILL.md URI, oldest first, with the server's
    * config hash at load. Never persisted. */
   activeSkills?: Map<string, { serverName: string; entry: Skill; configHash: string }>;
+  /** Servers a skill was loaded from on this session's branch, and the reads of another server's resources the user
+   * allowed while one is loaded. Both are rebuilt from the branch, which persists them. */
+  skillServers?: Set<string>;
+  approvedSkillReads?: Set<string>;
   /** The skills each server listed, from this session's connects or the cache, for mcp({ server }), mcp({}) and /mcp-skill completions. */
   skillListings?: Map<string, NonNullable<ServerCacheEntry["skills"]>>;
   /** Session-only output shapes learned from successful calls to tools without an outputSchema, by tool name.

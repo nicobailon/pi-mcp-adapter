@@ -35,6 +35,7 @@ Give the skill's name, or the URI of its `SKILL.md` for a skill the server doesn
 - With `disableProxyTool`, or the `mcp` tool turned off, the model can't read the files, so the skill names them without the call.
 - A file reaches the model marked as untrusted content from that server, and a `SKILL.md` among them does not load another skill. Long files are cut at the output limits, with the call that continues at a given line (`offset`); nothing is written to disk. Images within the limit are shown; other binary files are named only.
 - The model can't load a skill itself; it asks you to run `/mcp-skill`.
+- Once a skill from one server is loaded, the first time the model reads a resource of another server you are asked, naming both servers and the resource, so a skill can't quietly pull in another server's data. A yes covers that pair of servers for the rest of the session, also after a resume, and a no sends nothing. Reads of the skill's own server, including its files with `mcp({ action: "skill" })`, don't ask. Without an interactive UI the read is refused.
 
 A server that offers skills only over protocol 2026-07-28 needs `"protocolVersion": "auto"` on its entry.
 
