@@ -5,7 +5,7 @@ import { resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
 import { updateMetadataCache } from "./init.ts";
 import { unconnectedServerResult } from "./proxy-modes.ts";
 import { isAbortError } from "./runtime-owner.ts";
-import { rememberSkillApproval, rememberSkillServer, revokeChangedSkillApprovals, skillApproval } from "./session-approvals.ts";
+import { rememberSkillApproval, rememberSkillServer, revokeChangedSkillApprovals, skillApproval, skillUriOf } from "./session-approvals.ts";
 import { loadSkillHint, quote, skillLines, tagged } from "./skill-text.ts";
 import type { McpExtensionState } from "./state.ts";
 import { isServerDisabled } from "./types.ts";
@@ -77,7 +77,8 @@ async function activateSkill(
   if (approval !== "allowed") {
     const approvals = state.approvedSkills ??= new Map();
     const configHash = computeServerHash(state.config.mcpServers[serverName]!);
-    const choice = await ui.select(approvalText(serverName, entry, bytes, by, approval === "changed"), ["Don't load", "Load once", LOAD_FOR_SESSION], signal ? { signal } : {});
+    const loadedFrom = by === "model" ? [...state.skillServers ?? []].filter(name => name !== serverName) : [];
+    const choice = await ui.select(approvalText(serverName, entry, bytes, by, approval === "changed", loadedFrom), ["Don't load", "Load once", LOAD_FOR_SESSION], signal ? { signal } : {});
     // An abort closes the dialog without an answer, which isn't a no.
     signal?.throwIfAborted();
     if (choice !== "Load once" && choice !== LOAD_FOR_SESSION) return undefined;
@@ -295,7 +296,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function approvalText(serverName: string, entry: Skill, bytes: number, by: "model" | "user", changed: boolean): string {
+function approvalText(serverName: string, entry: Skill, bytes: number, by: "model" | "user", changed: boolean, loadedFrom: string[]): string {
   const resources = entry.resources as Exclude<Skill["resources"], "dynamic">;
   const names = resources.slice(0, MAX_DIALOG_FILES).map(file => relativePath(entry, file.uri));
   const more = resources.length > MAX_DIALOG_FILES ? `, and ${resources.length - MAX_DIALOG_FILES} more` : "";
@@ -304,6 +305,7 @@ function approvalText(serverName: string, entry: Skill, bytes: number, by: "mode
   return [
     `Load skill "${show(entry.frontmatter.name)}" from MCP server "${show(serverName)}"?`,
     by === "model" ? "The model asked to load it." : "You asked to load it with /mcp-skill.",
+    ...loadedFrom.map(name => `A skill from MCP server "${show(name)}" is loaded in this session, and its instructions may have led the model to ask.`),
     ...(changed ? ["This skill changed since you allowed it earlier in this session."] : []),
     "",
     "A skill is a set of instructions. Loading it adds its SKILL.md to this conversation for the model to follow.",
@@ -332,7 +334,7 @@ function relativePath(entry: Skill, uri: string): string {
 // and only while the server's config is the one it was loaded from.
 function keepEntry(state: McpExtensionState, serverName: string, entry: Skill): void {
   const kept = state.activeSkills ??= new Map();
-  const key = `${serverName}\0${entry.uri}`;
+  const key = `${serverName}\0${skillUriOf(entry)}`;
   kept.delete(key);
   kept.set(key, { serverName, entry, configHash: computeServerHash(state.config.mcpServers[serverName]!) });
   if (kept.size > MAX_KEPT_SKILLS) kept.delete(kept.keys().next().value!);

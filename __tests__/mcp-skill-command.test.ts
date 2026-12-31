@@ -434,7 +434,8 @@ describe("the model loads a skill", () => {
     rmSync(flag);
     expect(select.mock.calls[2]![0]).toContain("\nThis skill changed since you allowed it earlier in this session.\n");
     // The changed listing spells the URI's scheme differently; it is still one loaded skill.
-    expect(reread.details.error).not.toBe("ambiguous_skill");
+    expect(reread.details).toMatchObject({ mode: "skill", server: "edited", skill: "code-review" });
+    expect(reread.details.error).toBeUndefined();
   }, 20_000);
 
   it("names the server of a skill already loaded when the model asks for another server's", async () => {
