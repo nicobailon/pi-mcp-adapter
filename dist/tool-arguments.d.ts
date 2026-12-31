@@ -30,7 +30,7 @@ export declare function projectedSchemaFields(inputSchema: unknown, toolArgument
  * A value whose environment variable is unset refuses the call: the key is hidden from the model,
  * so an empty string sent in its place could never be corrected.
  */
-export declare function resolveBoundArguments(serverName: string, toolArguments: Record<string, unknown> | undefined, keys: readonly string[] | undefined, environment?: NodeJS.ProcessEnv): BoundArguments;
+export declare function resolveBoundArguments(serverName: string, toolArguments: Record<string, unknown> | undefined, keys: readonly string[] | undefined): BoundArguments;
 /** The arguments a call sends: the caller's, with bound values winning. */
 export declare function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown>;
 /** The arguments as the model-facing schema sees them: without the bound keys. */

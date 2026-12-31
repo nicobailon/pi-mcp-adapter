@@ -1,9 +1,11 @@
 import { isServerDisabled } from "./types.js";
 import { getMissingEnvVars, interpolateEnvVars } from "./utils.js";
-/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
-const COMPOSITION_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas", "dependencies"];
 /** Keywords whose value is a subschema (or a list of them) that applies to the same object. */
 const SUBSCHEMA_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else"];
+/** Keywords that require or condition on a property by name. */
+const DEPENDENCY_KEYWORDS = ["dependentRequired", "dependentSchemas", "dependencies"];
+/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
+const COMPOSITION_KEYWORDS = [...SUBSCHEMA_KEYWORDS, ...DEPENDENCY_KEYWORDS];
 export function projectToolSchema(inputSchema, toolArguments) {
     const keys = Object.keys(toolArguments ?? {});
     if (keys.length === 0 || !isRecord(inputSchema))
@@ -43,7 +45,7 @@ export function projectedSchemaFields(inputSchema, toolArguments) {
  * A value whose environment variable is unset refuses the call: the key is hidden from the model,
  * so an empty string sent in its place could never be corrected.
  */
-export function resolveBoundArguments(serverName, toolArguments, keys, environment = process.env) {
+export function resolveBoundArguments(serverName, toolArguments, keys) {
     const bound = {};
     for (const key of keys ?? []) {
         if (!toolArguments || !Object.hasOwn(toolArguments, key))
@@ -53,11 +55,11 @@ export function resolveBoundArguments(serverName, toolArguments, keys, environme
             bound[key] = value;
             continue;
         }
-        const [missing] = getMissingEnvVars(value, environment);
+        const [missing] = getMissingEnvVars(value);
         if (missing !== undefined) {
             return { ok: false, message: `MCP server "${serverName}" binds tool argument "${key}" to environment variable ${missing}, which is not set, so the call was not sent.` };
         }
-        bound[key] = interpolateEnvVars(value, environment);
+        bound[key] = interpolateEnvVars(value);
     }
     return { ok: true, bound };
 }
@@ -97,7 +99,7 @@ function schemaUses(node, key) {
         return true;
     if (Array.isArray(node.required) && node.required.includes(key))
         return true;
-    for (const keyword of ["dependentRequired", "dependentSchemas", "dependencies"]) {
+    for (const keyword of DEPENDENCY_KEYWORDS) {
         const map = node[keyword];
         if (!isRecord(map))
             continue;

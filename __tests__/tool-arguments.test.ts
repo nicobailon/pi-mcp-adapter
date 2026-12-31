@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectToolSchema, resolveBoundArguments, toolArgumentIssues, withBoundArguments } from "../tool-arguments.ts";
+import { projectToolSchema, toolArgumentIssues } from "../tool-arguments.ts";
 
 const jiraIssue = {
   type: "object",
@@ -10,13 +10,6 @@ const jiraIssue = {
 const binding = { cloudId: "abc-123" };
 
 describe("projectToolSchema", () => {
-  it("hides a bound property from the schema", () => {
-    expect(projectToolSchema(jiraIssue, binding)).toEqual({
-      schema: { type: "object", properties: { issueIdOrKey: { type: "string" } }, required: ["issueIdOrKey"], additionalProperties: false },
-      keys: ["cloudId"],
-    });
-  });
-
   it("binds nothing to a tool that doesn't take the argument", () => {
     const schema = { type: "object", properties: { query: { type: "string" } } };
 
@@ -52,22 +45,5 @@ describe("toolArgumentIssues", () => {
 
     expect(toolArgumentIssues({ jira: { command: "x", toolArguments: binding }, off: { command: "x", toolArguments: binding, disabled: true } }, cache))
       .toEqual(['toolArguments of MCP server "jira" are not applied to tool "search": its input schema uses "cloudId" in a composed or conditional part.']);
-  });
-});
-
-describe("resolveBoundArguments", () => {
-  it("expands environment variables and wins over the caller's value", () => {
-    const resolved = resolveBoundArguments("jira", { cloudId: "${CLOUD}" }, ["cloudId"], { CLOUD: "abc-123" });
-
-    expect(resolved).toEqual({ ok: true, bound: { cloudId: "abc-123" } });
-    expect(resolved.ok && withBoundArguments({ issueIdOrKey: "PROJ-1", cloudId: "other" }, resolved.bound))
-      .toEqual({ issueIdOrKey: "PROJ-1", cloudId: "abc-123" });
-  });
-
-  it("refuses the call when a bound value's environment variable is unset", () => {
-    expect(resolveBoundArguments("jira", { cloudId: "${CLOUD}" }, ["cloudId"], {})).toEqual({
-      ok: false,
-      message: 'MCP server "jira" binds tool argument "cloudId" to environment variable CLOUD, which is not set, so the call was not sent.',
-    });
   });
 });

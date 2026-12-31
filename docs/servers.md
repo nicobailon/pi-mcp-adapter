@@ -56,6 +56,7 @@ In the configuration examples below, `30000` is illustrative only. If `requestTi
 | `toolPrefix` | Override global `settings.toolPrefix` for this server (`"server"`, `"short"`, `"none"`, or `"mcp"`) |
 | `includeTools` | `string[]` of tool names or glob patterns to expose (matches original names like `get_screenshot`, generated resource names like `read_figjam`, and prefixed names like `figma_get_screenshot`) |
 | `excludeTools` | `string[]` of tool names or glob patterns to hide (applied after `includeTools`) |
+| `toolArguments` | `{ "argument": value, ... }` — argument values sent on every call of this server's tools that take them, and hidden from the model; see [Bound tool arguments](#bound-tool-arguments) |
 | `searchKeywords` | `{ "tool-or-glob": ["keyword", ...] }` — extra keywords that boost `mcp({ search })` ranking for matching tools; never shown to the model |
 | `openUi` | Set to `false` to never open MCP App UIs for this server's tools (default: true). The server is told the host has no UI, so tools that would defer to an MCP App form run and return their results inline; sign-in and URL elicitation are unaffected |
 | `appendStructuredContent` | Set to `false` to show the model only a tool result's `content` when it has any (default: true); `structuredContent` is still shown when `content` is empty. Use it for a server whose `content` already says what the model needs, so its machine payload doesn't cost context on every call |
@@ -66,6 +67,28 @@ In the configuration examples below, `30000` is illustrative only. If `requestTi
 | `disabled` | Keep the server visible in config and status, but prevent connections, authentication, tools, and resource calls (only literal `true` disables it) |
 
 Wherever a field supports `${VAR}`, `${VAR:-default}` uses `default` when `VAR` is unset, as in Claude Code's `.mcp.json`. A variable that is set but empty stays empty, and a variable with a default is never reported as missing.
+
+### Bound tool arguments
+
+Some servers require the same argument on every tool, such as the ID of the account or site the tools act on. `toolArguments` sets it once:
+
+```json
+{
+  "mcpServers": {
+    "tracker": {
+      "url": "https://mcp.example.com/mcp",
+      "toolArguments": { "siteId": "${TRACKER_SITE_ID}" }
+    }
+  }
+}
+```
+
+It applies only to tools whose input schema declares the argument at its top level, in `properties` or `required`. For those tools the argument is removed from the schema the model sees, in direct tools, search, describe and codemode, and its value is added to every call: from the model, a script, another extension, or an MCP App. A value from the config replaces one the caller sends. Other tools of the server are called unchanged.
+
+- String values support `${VAR}` interpolation when the call is made. A call whose variable isn't set is refused with an error that names the server, argument and variable; nothing is sent.
+- Approval prompts and session approvals cover the values that are sent, so changing a value asks again.
+- A tool whose schema also uses the argument in `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`, `not` or a dependency keyword keeps its full schema and gets no value; the adapter warns once per session.
+- A project config that sets `toolArguments` for a server replaces the whole map, as for `headers` and `env`; one that leaves it out keeps the inherited values.
 
 ### Custom HTTPS trust
 

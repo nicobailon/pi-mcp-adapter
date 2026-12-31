@@ -2,10 +2,12 @@ import type { MetadataCache } from "./metadata-cache.ts";
 import { isServerDisabled, type ServerEntry } from "./types.ts";
 import { getMissingEnvVars, interpolateEnvVars } from "./utils.ts";
 
-/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
-const COMPOSITION_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas", "dependencies"];
 /** Keywords whose value is a subschema (or a list of them) that applies to the same object. */
 const SUBSCHEMA_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else"];
+/** Keywords that require or condition on a property by name. */
+const DEPENDENCY_KEYWORDS = ["dependentRequired", "dependentSchemas", "dependencies"];
+/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
+const COMPOSITION_KEYWORDS = [...SUBSCHEMA_KEYWORDS, ...DEPENDENCY_KEYWORDS];
 
 /**
  * One tool's input schema under its server's `toolArguments`. `schema` is what the model sees: the
@@ -72,7 +74,6 @@ export function resolveBoundArguments(
   serverName: string,
   toolArguments: Record<string, unknown> | undefined,
   keys: readonly string[] | undefined,
-  environment: NodeJS.ProcessEnv = process.env,
 ): BoundArguments {
   const bound: Record<string, unknown> = {};
   for (const key of keys ?? []) {
@@ -82,11 +83,11 @@ export function resolveBoundArguments(
       bound[key] = value;
       continue;
     }
-    const [missing] = getMissingEnvVars(value, environment);
+    const [missing] = getMissingEnvVars(value);
     if (missing !== undefined) {
       return { ok: false, message: `MCP server "${serverName}" binds tool argument "${key}" to environment variable ${missing}, which is not set, so the call was not sent.` };
     }
-    bound[key] = interpolateEnvVars(value, environment);
+    bound[key] = interpolateEnvVars(value);
   }
   return { ok: true, bound };
 }
@@ -124,7 +125,7 @@ function schemaUses(node: unknown, key: string): boolean {
   if (!isRecord(node)) return false;
   if (isRecord(node.properties) && Object.hasOwn(node.properties, key)) return true;
   if (Array.isArray(node.required) && node.required.includes(key)) return true;
-  for (const keyword of ["dependentRequired", "dependentSchemas", "dependencies"]) {
+  for (const keyword of DEPENDENCY_KEYWORDS) {
     const map = node[keyword];
     if (!isRecord(map)) continue;
     if (Object.hasOwn(map, key)) return true;

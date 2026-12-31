@@ -1783,7 +1783,7 @@ export async function executeCall(
   }
   const sentArgs = withBoundArguments(normalizedArgs, binding.bound);
   // Checked against the schema the model sees, which hides the bound keys.
-  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutBoundKeys(sentArgs, toolMeta.boundArguments));
+  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutBoundKeys(normalizedArgs, toolMeta.boundArguments));
   if (validationError) {
     const schemaText = `\n\nExpected parameters:\n${formatSchema(toolMeta.inputSchema)}`;
     const guarded = await guardMcpOutput(
