@@ -24,10 +24,15 @@ describe("projectToolSchema", () => {
     const conditional = { ...jiraIssue, if: { required: ["cloudId"] }, then: { required: ["projectKey"] } };
     const referenced = { $ref: "#/$defs/Args", $defs: { Args: jiraIssue } };
     const dependent = { ...jiraIssue, dependentRequired: { issueIdOrKey: ["cloudId"] } };
+    const enumerated = { ...jiraIssue, enum: [{ cloudId: "abc-123", issueIdOrKey: "PROJ-1" }] };
+    const nestedConst = { ...jiraIssue, anyOf: [{ const: { cloudId: "abc-123", issueIdOrKey: "PROJ-1" } }] };
 
-    for (const schema of [conditional, referenced, dependent]) {
+    for (const schema of [conditional, referenced, dependent, enumerated, nestedConst]) {
       expect(projectToolSchema(schema, binding)).toMatchObject({ schema, keys: [], refused: expect.stringContaining("cloudId") });
     }
+    const counted = { ...jiraIssue, allOf: [{ minProperties: 2 }] };
+    expect(projectToolSchema(counted, binding)).toMatchObject({ schema: counted, keys: [], refused: expect.stringContaining("number of arguments") });
+    expect(projectToolSchema({ type: "object", properties: { query: {} }, allOf: [{ minProperties: 1 }] }, binding)).not.toHaveProperty("refused");
     expect(projectToolSchema({ ...jiraIssue, anyOf: [{ required: ["issueIdOrKey"] }] }, binding).keys).toEqual(["cloudId"]);
   });
 
