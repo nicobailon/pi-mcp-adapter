@@ -1265,7 +1265,7 @@ export class McpServerManager {
         invalidated,
         oauthAuthority,
         attemptOwner,
-      ).catch(async error => { throw await this.enrichHttpConnectionError(definition, error); });
+      ).catch(async error => { throw await this.enrichHttpConnectionError(definition, error, signal); });
       client = httpConnection.client;
       transport = httpConnection.transport;
       invalidated = httpConnection.credentialsInvalidated;
@@ -1457,7 +1457,8 @@ export class McpServerManager {
     }
   }
 
-  private async enrichHttpConnectionError(definition: ServerDefinition, error: unknown): Promise<Error> {
+  private async enrichHttpConnectionError(definition: ServerDefinition, error: unknown, signal?: AbortSignal): Promise<Error> {
+    if (signal?.aborted) return error instanceof Error ? error : new Error(String(error));
     // The transport's OAuth provider can register a client during connect, bypassing startAuth.
     if (error instanceof RegistrationRejectedError) return explainRegistrationRejection(error, resolveServerUrl(definition)!);
     const originalMessage = error instanceof Error ? error.message : String(error);
@@ -1475,7 +1476,7 @@ export class McpServerManager {
       return new Error(`${originalMessage} — endpoint is temporarily unavailable (HTTP 503)`, { cause: error });
     }
     try {
-      const probe = await probeMcpEndpoint(resolveServerUrl(definition)!);
+      const probe = await probeMcpEndpoint(resolveServerUrl(definition)!, { protocolVersion: definition.protocolVersion, signal });
       return new Error(`${originalMessage} — probe: ${probe.classification}`, { cause: error });
     } catch {
       return error instanceof Error ? error : new Error(originalMessage);

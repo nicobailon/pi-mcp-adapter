@@ -128,9 +128,9 @@ describe("remote MCP UI viewers", () => {
 });
 
 describe("MCP UI context submissions", () => {
-  it("triggers an agent turn when the UI updates model context", async () => {
+  it("triggers a turn only when the app submits context after a tool call", async () => {
     process.env.MCP_UI_VIEWER = "none";
-    const { state } = makeState();
+    const { state, callTool } = makeState();
 
     const runtime = await maybeStartUiSession(state, {
       serverName: "demo",
@@ -140,12 +140,23 @@ describe("MCP UI context submissions", () => {
     });
     if (!runtime) throw new Error("expected UI runtime");
 
-    await fetch(`${runtime.url.replace(/\/?\?.*$/, "")}/proxy/ui/context`, {
+    const baseUrl = runtime.url.replace(/\/?\?.*$/, "");
+    const call = await fetch(`${baseUrl}/proxy/tools/call`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: state.uiServer.sessionToken, params: { name: "app", arguments: {} } }),
+    });
+    expect(call.ok).toBe(true);
+    expect(callTool).toHaveBeenCalledTimes(1);
+    expect(state.sendMessage).not.toHaveBeenCalled();
+
+    await fetch(`${baseUrl}/proxy/ui/context`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: state.uiServer.sessionToken, params: { content: [{ type: "text", text: "Use this selection" }] } }),
     });
 
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
     expect(state.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         customType: "mcp-ui-context",

@@ -110,12 +110,11 @@ export function extractOAuthConfig(definition) {
         config.clientId = interpolateEnvVars(definition.oauth.clientId);
     }
     if (definition.oauth?.clientSecret !== undefined) {
-        if (typeof definition.oauth.clientSecret !== "string")
+        const secret = definition.oauth.clientSecret;
+        if (typeof secret !== "string")
             throw new Error("OAuth clientSecret must be a string");
-        // Preserve command expressions for the provider; interpolation remains eager for ordinary values.
-        config.clientSecret = definition.oauth.clientSecret.startsWith("!")
-            ? definition.oauth.clientSecret
-            : interpolateEnvVars(definition.oauth.clientSecret);
+        // Only bangs in the original config are syntax. Interpolated strings are always literal.
+        config.clientSecret = secret.startsWith("!") ? { expression: secret } : interpolateEnvVars(secret);
     }
     if (definition.oauth?.clientMetadataUrl !== undefined) {
         if (typeof definition.oauth.clientMetadataUrl !== "string") {
@@ -269,6 +268,18 @@ async function probeAuthDiscovery(serverUrl, definition, signal) {
     }
     finally {
         clearTimeout(timer);
+    }
+}
+/** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
+export function usesManualRedirect(definition) {
+    try {
+        // Same expansion as sign-in, so "${VAR}" is checked as the URI it resolves to.
+        const { redirectUri } = extractOAuthConfig(definition);
+        return redirectUri !== undefined && parseOAuthRedirectUri(redirectUri).mode === "manual";
+    }
+    catch {
+        // An invalid OAuth config fails sign-in too, so callers keep the actionable error.
+        return true;
     }
 }
 function parseOAuthRedirectUri(redirectUri) {
