@@ -164,6 +164,39 @@ describe("MCP endpoint shape probe", () => {
     });
   });
 
+  it("does not call a Bearer 401 without a JSON-RPC body MCP", async () => {
+    const unauthorized = () => new Response(JSON.stringify({ error: "unauthorized" }), {
+      status: 401,
+      headers: { "content-type": "application/json", "www-authenticate": 'Bearer realm="api"' },
+    });
+    mockFetch(unauthorized(), unauthorized());
+
+    await expect(probeMcpEndpoint("https://example.test/api")).resolves.toEqual({
+      isMcp: false,
+      classification: "endpoint returned application/json (401) — authentication may be required; MCP endpoint shape could not be determined",
+    });
+  });
+
+  it("falls back to legacy when server/discover returns method not found over SSE", async () => {
+    fetchMock.mockImplementationOnce(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { id } = JSON.parse(await new Request(input, init).text());
+      const error = { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
+      return new Response(`event: message\ndata: ${JSON.stringify(error)}\n\n`, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    mockFetch(new Response(JSON.stringify({
+      jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+
+    await expect(probeMcpEndpoint("https://example.test/mcp")).resolves.toMatchObject({
+      isMcp: true,
+      classification: "endpoint responded with a JSON-RPC 2.0 envelope",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("falls back to legacy when server/discover returns method not found", async () => {
     mockFetch(
       new Response(JSON.stringify({

@@ -123,14 +123,19 @@ async function probeModern(url, signal) {
     throwIfAborted(signal);
     const ownedSignal = combineAbortSignals(signal, AbortSignal.timeout(PROBE_TIMEOUT_MS));
     let response;
+    let bearerEnvelope = false;
     const transport = new StreamableHTTPClientTransport(new URL(url), {
         fetch: async (input, init) => {
             const result = await fetch(input, {
                 ...init,
                 signal: combineAbortSignals(ownedSignal, init?.signal ?? undefined),
             });
-            // Retain status/headers only, without cloning or buffering a stream.
+            // Retain status/headers only, without buffering a stream.
             response = new Response(null, { status: result.status, headers: result.headers });
+            // Any Bearer-protected URL can send a 401; only a JSON-RPC body shows it is MCP.
+            if (result.status === 401 && isBearerChallenge(result)) {
+                bearerEnvelope = await getJsonRpcEnvelopeInfo(result.clone()) !== null;
+            }
             // A 202 carries no answer to server/discover; the SDK would wait out the whole timeout for one.
             if (result.status === 202) {
                 await result.body?.cancel();
@@ -154,14 +159,16 @@ async function probeModern(url, signal) {
         throwIfAborted(signal);
         if (!response)
             throw error;
-        if (response.status === 401 && isBearerChallenge(response)) {
+        if (bearerEnvelope) {
             return { response, outcome: { kind: "mcp", result: {
                         isMcp: true,
                         classification: `endpoint requires Bearer authentication during MCP ${MODERN_PROTOCOL_VERSION} server/discover probing`,
                     } } };
         }
+        // A 200 JSON-RPC or SSE reply the SDK rejects is a server that answers but doesn't speak this version.
+        const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
         return { response, outcome: { kind: response.status === 200 &&
-                    response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "application/json"
+                    (contentType === "application/json" || contentType === "text/event-stream")
                     ? "unsupported-modern" : "unrecognized" } };
     }
     finally {
