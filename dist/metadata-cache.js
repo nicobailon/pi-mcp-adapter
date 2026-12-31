@@ -550,6 +550,16 @@ export function listedSkills(entry, now = Date.now()) {
     const skills = listing.listed.filter((skill) => typeof skill?.uri === "string" && typeof skill.name === "string" && typeof skill.description === "string");
     return { skills, total: Math.max(typeof listing.total === "number" ? listing.total : 0, skills.length) };
 }
+/**
+ * An entry's skills for a new entry whose own listing failed, expiring when they would have.
+ * @internal
+ */
+export function keptSkills(entry) {
+    if (!entry?.skills || !listedSkills(entry))
+        return undefined;
+    const { ttlMs } = entry.skills;
+    return ttlMs === undefined ? entry.skills : { ...entry.skills, ttlMs: entry.cachedAt + ttlMs - Date.now() };
+}
 export function serializePrompts(prompts) {
     return (prompts ?? [])
         .filter(prompt => prompt?.name)

@@ -395,8 +395,10 @@ describe("runtime MCP server registration", () => {
       undefined,
     );
 
+    state.skillListings = new Map([["plugin-a", { cachedAt: 0 }]]);
     await registration.dispose();
     expect(state.config.mcpServers["plugin-a"]).toBeUndefined();
+    expect(state.skillListings.has("plugin-a")).toBe(false);
     expect(state.lifecycle.unregisterServer).toHaveBeenCalledWith("plugin-a");
     expect(state.manager.close).toHaveBeenCalledWith("plugin-a");
 

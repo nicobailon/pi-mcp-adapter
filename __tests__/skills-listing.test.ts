@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -67,7 +67,7 @@ beforeAll(async () => {
   process.env.PI_CODING_AGENT_DIR = join(root, "agent");
   adapter = createMcpAdapter({ config: {
     mcpServers: {
-      demo: server("demo"), plain: server("plain", "none"), failing: server("failing", "list-error"),
+      demo: server("demo"), plain: server("plain", "none"), failing: server("failing", "list-error"), down: server("down", "list-down"),
       hanging: server("hanging", "list-hang", { requestTimeoutMs: 1000 }), private: server("private", "private"), ttl: server("ttl", "ttl"),
       bydir: server("bydir", "by-dir"), grow: server("grow", "grow"), hostile: server("hostile", "hostile"), many: server("many", "many"),
     },
@@ -109,12 +109,23 @@ describe("skills listed at connect", () => {
 
   it("keeps the connect and its tools when the skills listing fails or hangs", async () => {
     for (const name of ["failing", "hanging"]) {
+      expect(methods(name)).toContain("skills/list");
       expect(await mcp(first, { server: name })).toBe(`${name} (1 tools (lazy: tools from cache, not connected yet — mcp({ connect: "${name}" }) to connect)):\n\n- ${name}_echo()`);
       expect(cacheEntry(name)).toMatchObject({ tools: [{ name: "echo" }] });
       expect(cacheEntry(name)).not.toHaveProperty("skills");
       expect(cacheEntry(name)).not.toHaveProperty("discoveryFailed");
     }
   });
+
+  it("keeps the skills it knew when a later listing fails", async () => {
+    const skills = cacheEntry("down").skills;
+    writeFileSync(join(root, "down.log.down"), "");
+    const failing = await startSession();
+    await mcp(failing, { connect: "down" });
+    expect(methods("down").filter(method => method === "skills/list")).toHaveLength(2);
+    expect(await mcp(failing, { server: "down" })).toContain("Skills: 6.");
+    expect(cacheEntry("down").skills).toEqual(skills);
+  }, 20_000);
 
   it("keeps a private listing in its session and hides an expired one", async () => {
     expect(await mcp(first, { server: "private" })).toContain("Skills: 6.");

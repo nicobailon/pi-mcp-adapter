@@ -643,6 +643,16 @@ export function listedSkills(
   return { skills, total: Math.max(typeof listing.total === "number" ? listing.total : 0, skills.length) };
 }
 
+/**
+ * An entry's skills for a new entry whose own listing failed, expiring when they would have.
+ * @internal
+ */
+export function keptSkills(entry: ServerCacheEntry | undefined): ServerCacheEntry["skills"] {
+  if (!entry?.skills || !listedSkills(entry)) return undefined;
+  const { ttlMs } = entry.skills;
+  return ttlMs === undefined ? entry.skills : { ...entry.skills, ttlMs: entry.cachedAt + ttlMs - Date.now() };
+}
+
 export function serializePrompts(prompts: McpPrompt[]): CachedPrompt[] {
   return (prompts ?? [])
     .filter(prompt => prompt?.name)

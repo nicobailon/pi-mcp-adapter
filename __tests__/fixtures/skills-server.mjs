@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import readline from "node:readline";
@@ -9,7 +9,7 @@ import readline from "node:readline";
 // "hostile" adds skills whose description, paths, mime type, error message and file text try to speak as the adapter.
 // "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
-// "many" adds a thousand.
+// "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -81,7 +81,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     case "resources/list":
       return send({ id, result: { resources: [] } });
     case "skills/list":
-      if (mode === "list-error") return send({ id, error: { code: -32603, message: "skills are down" } });
+      if (mode === "list-error" || (mode === "list-down" && existsSync(`${process.env.SKILLS_LOG}.down`))) return send({ id, error: { code: -32603, message: "skills are down" } });
       if (mode === "list-hang") return;
       if (mode === "grow") addSkill(`listed-${++listings}`, { name: `listed-${listings}`, description: "Grows" }, "Grows.\n");
       return send({ id, result: {

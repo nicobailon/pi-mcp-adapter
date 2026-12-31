@@ -1276,6 +1276,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         currentState.promptMetadata?.delete(name);
         currentState.promptMetadataLive?.delete(name);
         currentState.serverInstructions?.delete(name);
+        currentState.skillListings?.delete(name);
         const guard = captureRuntimeGuard(currentState);
         await currentState.manager.close(name);
         assertRuntimeGuard(guard);

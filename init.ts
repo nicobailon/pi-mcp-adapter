@@ -22,6 +22,7 @@ import {
   saveMetadataCache,
   serializePrompts,
   serializeResources,
+  keptSkills,
   serializeSkills,
   serializeTools,
   withSessionMetadata,
@@ -796,9 +797,9 @@ function captureMetadata(
   // A reconnect keeps the Executor app catalog this session or a valid cache entry already has.
   const executorApps = sessionFallback?.executorApps
     ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.executorApps : undefined);
-  // A failed skills listing keeps the one this session already has.
+  // A failed skills listing keeps the one this session or a valid cache entry already has.
   const skills = connection.skillDiscoveryFailed
-    ? sessionFallback?.skills
+    ? keptSkills(sessionFallback ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry : undefined))
     : connection.skills && serializeSkills(connection.skills, connection.skillListHints);
   const listedIn = listingDirectory(definition, state.cwd);
   const entry: ServerCacheEntry = {
