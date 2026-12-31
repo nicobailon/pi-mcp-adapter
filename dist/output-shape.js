@@ -51,7 +51,7 @@ function recordObservedOutput(state, serverName, tool, observedPrivately, result
     // memory: the cache keeps shapes only for tools in the server's listing, and app tools aren't.
     if (!next.private && tool.executorPath === undefined && JSON.stringify(next) !== JSON.stringify(previous)) {
         try {
-            saveObservedOutput(serverName, definition, toolName, toolKey, { source: next.source, shape: next.shape });
+            saveObservedOutput(serverName, definition, toolName, toolKey, { source: next.source, shape: next.shape }, state.cwd);
         }
         catch (error) {
             // The shape stays in memory for this session; only later sessions miss it.

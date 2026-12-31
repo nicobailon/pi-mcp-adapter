@@ -298,8 +298,6 @@ async function runToken(argv, log, error, stdin) {
     error(`Server "${safeName}" is not configured for bearerTokenStore. Set "auth": "bearer" and "bearerTokenStore": true.`);
     return 1;
   }
-  // resolveServerUrl embeds the interpolated URL in its exceptions, so catch
-  // and redact: the URL can carry userinfo or interpolated secrets.
   let serverUrl;
   try {
     serverUrl = modules.utils.resolveServerUrl(definition);

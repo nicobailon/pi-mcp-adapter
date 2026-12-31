@@ -43,7 +43,7 @@ import {
   type StoredTokens,
 } from "./mcp-auth.ts"
 import { isServerDisabled, type ServerEntry } from "./types.ts"
-import { formatTerminalError, interpolateEnvVars } from "./utils.ts"
+import { formatTerminalError, interpolateEnvVars, truncateAtWord } from "./utils.ts"
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.ts"
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.ts"
 import { abortable, throwIfAborted } from "./abort.ts"
@@ -203,11 +203,10 @@ export function extractOAuthConfig(definition: ServerEntry): McpOAuthConfig {
     config.clientId = interpolateEnvVars(definition.oauth.clientId)
   }
   if (definition.oauth?.clientSecret !== undefined) {
-    if (typeof definition.oauth.clientSecret !== "string") throw new Error("OAuth clientSecret must be a string")
-    // Preserve command expressions for the provider; interpolation remains eager for ordinary values.
-    config.clientSecret = definition.oauth.clientSecret.startsWith("!")
-      ? definition.oauth.clientSecret
-      : interpolateEnvVars(definition.oauth.clientSecret)
+    const secret = definition.oauth.clientSecret
+    if (typeof secret !== "string") throw new Error("OAuth clientSecret must be a string")
+    // Only bangs in the original config are syntax. Interpolated strings are always literal.
+    config.clientSecret = secret.startsWith("!") ? { expression: secret } : interpolateEnvVars(secret)
   }
   if (definition.oauth?.clientMetadataUrl !== undefined) {
     if (typeof definition.oauth.clientMetadataUrl !== "string") {
@@ -371,6 +370,18 @@ type OAuthRedirectTarget =
   }
   | { mode: "manual" }
 
+/** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
+export function usesManualRedirect(definition: ServerEntry): boolean {
+  try {
+    // Same expansion as sign-in, so "${VAR}" is checked as the URI it resolves to.
+    const { redirectUri } = extractOAuthConfig(definition)
+    return redirectUri !== undefined && parseOAuthRedirectUri(redirectUri).mode === "manual"
+  } catch {
+    // An invalid OAuth config fails sign-in too, so callers keep the actionable error.
+    return true
+  }
+}
+
 function parseOAuthRedirectUri(redirectUri: string): OAuthRedirectTarget {
   const dynamicPortPlaceholder = "{port}"
   const placeholderCount = redirectUri.split(dynamicPortPlaceholder).length - 1
@@ -453,6 +464,35 @@ export function explainRegistrationRejection(error: RegistrationRejectedError, s
   return new Error(`${error.message}. ${hint}`, { cause: error })
 }
 
+// registerClient in @modelcontextprotocol/client throws a plain Error with this text
+// when the authorization server metadata has no registration_endpoint.
+const NO_REGISTRATION_ENDPOINT = "Incompatible auth server: does not support dynamic client registration"
+
+/** The explained form of NO_REGISTRATION_ENDPOINT, so connect errors keep it instead of probing the endpoint. */
+export class MissingRegistrationEndpointError extends Error {}
+
+/**
+ * Names the ways to connect when the authorization server can't register Pi as a client.
+ * Returns undefined for any other error.
+ */
+export function explainMissingRegistrationEndpoint(
+  error: unknown,
+  provider: McpOAuthProvider | undefined,
+): MissingRegistrationEndpointError | undefined {
+  if (!(error instanceof Error) || error.message !== NO_REGISTRATION_ENDPOINT) return undefined
+  const exits = [
+    "If the provider gave you a client ID, set oauth.clientId (and oauth.clientSecret if required) for this server.",
+    "To use the server's API key instead, send it with headers, or set auth to \"bearer\" with bearerToken or bearerTokenEnv.",
+  ]
+  if (provider?.supportsClientMetadataDocument) {
+    exits.unshift("It accepts a client metadata document: set oauth.clientMetadataUrl to the HTTPS URL of one you host.")
+  }
+  return new MissingRegistrationEndpointError(
+    `${error.message}: this server's sign-in can't register Pi as a client. ${exits.join(" ")}`,
+    { cause: error },
+  )
+}
+
 /**
  * Start OAuth authentication flow for a server.
  * Returns the authorization URL when browser authorization is required.
@@ -474,8 +514,9 @@ export async function startAuth(
   const signal = combineAbortSignals(runtime.signal, options.signal)
   const generation = runtimeState.generation
   throwIfAborted(signal)
-  const explainRejection = (error: unknown): never => {
-    throw error instanceof RegistrationRejectedError ? explainRegistrationRejection(error, serverUrl) : error
+  const explainRejection = (error: unknown, provider: McpOAuthProvider): never => {
+    if (error instanceof RegistrationRejectedError) throw explainRegistrationRejection(error, serverUrl)
+    throw explainMissingRegistrationEndpoint(error, provider) ?? error
   }
 
   if (config.grantType === "client_credentials") {
@@ -499,7 +540,8 @@ export async function startAuth(
       const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config)
       authority()
       throwIfAborted(signal)
-      const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal)
+      const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+        .catch(error => explainRejection(error, authProvider)), signal)
       authority()
       throwIfAborted(signal)
       if (result !== "AUTHORIZED") {
@@ -593,7 +635,8 @@ export async function startAuth(
     const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config)
     authority()
     throwIfAborted(signal)
-    const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn }).catch(explainRejection), signal)
+    const result = await abortable(runSdkAuth(authProvider, { serverUrl, ...discovery, fetchFn })
+      .catch(error => explainRejection(error, authProvider)), signal)
     authority()
     throwIfAborted(signal)
     if (result === "AUTHORIZED") {
@@ -953,7 +996,12 @@ export async function completeAuth(
       )
     }
     if (expectedIssuer !== undefined && iss !== undefined && iss !== expectedIssuer) {
-      throw new Error(`The OAuth authorization response issuer does not match the discovered issuer for ${serverName}.`)
+      // Both values come from the authorization server, so they are quoted and bounded.
+      const quote = (value: string) => JSON.stringify(truncateAtWord(value, 200))
+      throw new Error(
+        `The OAuth authorization response issuer ${quote(iss)} does not match the discovered issuer ${quote(expectedIssuer)} for ${serverName}. ` +
+        "The authorization server must return the issuer from its metadata exactly (RFC 9207).",
+      )
     }
 
     const result = await abortable(runSdkAuth(pendingAuth.authProvider, {

@@ -71,7 +71,7 @@ describe("MCP prompt regressions", () => {
       },
     });
 
-    expect(resolveCachedPrompts({ mcpServers: { demo: valid } }).map(prompt => prompt.originalName)).toEqual(["brief"]);
+    expect(resolveCachedPrompts({ mcpServers: { demo: valid } }, process.cwd()).map(prompt => prompt.originalName)).toEqual(["brief"]);
   });
 
   it("does not register cached prompt commands for disabled servers", () => {
@@ -84,7 +84,7 @@ describe("MCP prompt regressions", () => {
 
     expect(resolveCachedPrompts({
       mcpServers: { demo: { ...definition, disabled: true } },
-    })).toEqual([]);
+    }, process.cwd())).toEqual([]);
   });
 
   it("fails closed when live discovery removes a cached prompt", async () => {

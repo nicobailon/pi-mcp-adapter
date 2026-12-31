@@ -20,7 +20,9 @@ export declare function setOAuthCallbackPath(path: string): void;
 export interface McpOAuthConfig {
     grantType?: "authorization_code" | "client_credentials";
     clientId?: string;
-    clientSecret?: string;
+    clientSecret?: string | {
+        expression: string;
+    };
     clientMetadataUrl?: string;
     scope?: string;
     authorizationParams?: Record<string, string>;
@@ -66,6 +68,8 @@ export declare class McpOAuthProvider implements OAuthClientProvider {
     setAuthFetch(fetchFn: OAuthFetch): void;
     private get usesClientCredentials();
     private get discoveredIssuer();
+    /** Whether the authorization server discovered in this flow advertises Client ID Metadata Documents. */
+    get supportsClientMetadataDocument(): boolean;
     deactivate(): void;
     private assertStoredIssuerBindings;
     private throwIfInactive;

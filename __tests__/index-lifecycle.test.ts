@@ -2148,6 +2148,22 @@ describe("mcpAdapter session lifecycle", () => {
     }));
   });
 
+  it("registers the namespace proxy before the first request when the cached listing is private", async () => {
+    const definition = { command: "demo" };
+    mocks.loadMcpConfig.mockReturnValue({ mcpServers: { demo: definition } });
+    mocks.loadMetadataCache.mockReturnValue({
+      version: 1,
+      servers: { demo: cacheEntry(definition, { cacheScope: "private", ttlMs: 0 }) },
+    });
+
+    // The startup cache alone registers the proxy: no session_start, agent turn
+    // or lazy connect has happened yet, so a resumed transcript that added
+    // `mcp__demo` resolves its tool_addition block before the first request.
+    const { api } = await loadAdapter();
+
+    expect(registeredTool(api, "mcp__demo")).toBeDefined();
+  });
+
   it("re-activates namespace proxies hidden during failure backoff without unregisterTool", async () => {
     const demoDefinition = { command: "demo" };
     // An eager server makes session_start initialize instead of deferring.
@@ -3181,18 +3197,18 @@ describe("mcpAdapter session lifecycle", () => {
     expect(mocks.executeStatus).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the gateway for a valid direct server plus an invalid proxy-only server", async () => {
+  it("keeps the gateway for a valid direct server plus a zero-TTL proxy-only server", async () => {
     const actualDirectTools = await vi.importActual<typeof import("../direct-tool-surface.ts")>("../direct-tool-surface.ts");
     const validDirect = { command: "valid-direct", directTools: true };
-    const invalidProxy = { command: "invalid-proxy" };
+    const zeroTtlProxy = { command: "zero-ttl-proxy" };
     const config = {
       settings: { deferWithMissingMetadata: true, disableProxyTool: true },
-      mcpServers: { validDirect, invalidProxy },
+      mcpServers: { validDirect, zeroTtlProxy },
     };
     mocks.loadMcpConfig.mockReturnValue(config);
     mocks.loadMetadataCache.mockReturnValue({
       version: 1,
-      servers: { validDirect: cacheEntry(validDirect), invalidProxy: cacheEntry(invalidProxy, { ttlMs: 0 }) },
+      servers: { validDirect: cacheEntry(validDirect), zeroTtlProxy: cacheEntry(zeroTtlProxy, { ttlMs: 0 }) },
     });
     mocks.resolveDirectTools.mockImplementation(actualDirectTools.resolveDirectTools);
 
@@ -3202,7 +3218,9 @@ describe("mcpAdapter session lifecycle", () => {
     expect(mocks.initializeMcp).not.toHaveBeenCalled();
     expect(registeredTool(api, "mcp")).toBeDefined();
     expect(registeredTool(api, "validDirect_search")).toBeDefined();
-    expect(registeredTool(api, "mcp__invalidProxy")).toBeUndefined();
+    // A zero-TTL listing is not valid for discovery, but its proxy still guards
+    // resumed transcripts that added `mcp__<server>` (#1002).
+    expect(registeredTool(api, "mcp__zeroTtlProxy")).toBeDefined();
   });
 
   it("renders the large direct-tools advisory once without writing it to the UI console", async () => {

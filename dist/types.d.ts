@@ -691,6 +691,16 @@ export interface ServerCacheEntry {
         }[];
     };
     cachedAt: number;
+    /**
+     * The session directory this listing was made in, set only for servers that directory reaches
+     * (MCP roots, or the spawn cwd of a stdio server without `cwd`).
+     */
+    listedIn?: string;
+    /**
+     * Per-directory listings, most recent first, once two directories got different listings.
+     * The top-level fields mirror the most recent one, so adapters that ignore this keep working.
+     */
+    byDirectory?: Record<string, Omit<ServerCacheEntry, "listedIn" | "byDirectory">>;
 }
 export interface MetadataCache {
     version: number;

@@ -26,7 +26,7 @@ import { approvalBlockedResult, ensureToolCallApproved, isToolCallApprovalRequir
 import { callToolViaTaskSession } from "./mcp-tasks.ts";
 import { callToolPausingForElicitation } from "./elicitation-handler.ts";
 import { callToolAnsweringExecutorPauses } from "./executor-pauses.ts";
-import { extractUiToolVisibility, isUiToolCallableByApp, isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
+import { extractUiToolVisibility, isUiToolCallableByApp } from "./ui-tool-visibility.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
 import { projectToolSchema, resolveBoundArguments, withBoundArguments } from "./tool-arguments.ts";
 import {
@@ -146,13 +146,6 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
       };
     }
   }
-
-  const isAppOnlyTool = (toolName: string): boolean => {
-    const toolDefinition = options.manager.getConnection(options.serverName)?.tools?.find((tool) => tool.name === toolName);
-    if (!toolDefinition) return false;
-    const visibility = extractUiToolVisibility(toolDefinition._meta);
-    return isUiToolCallableByApp(visibility) && !isUiToolVisibleToModel(visibility);
-  };
 
   const recordUiMessage = async (msgParams: UiMessageParams): Promise<void> => {
     const promptText = extractUiPromptText(msgParams);
@@ -575,25 +568,6 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
         const approved = !!(params as { approved?: boolean }).approved;
         options.consentManager.registerDecision(options.serverName, approved);
         sendJson(res, 200, { ok: true, result: { approved } });
-        return;
-      }
-
-      if (url.pathname === "/proxy/ui/generated-tool-call-intent") {
-        const tool = typeof params.tool === "string" ? params.tool : undefined;
-        if (tool && isAppOnlyTool(tool)) {
-          log.debug("Ignored generated app-only tool call intent", { tool });
-        } else {
-          await recordUiMessage({
-            type: "intent",
-            intent: "call_tool",
-            params: {
-              ...(tool !== undefined ? { tool } : {}),
-              ...(params.arguments !== undefined ? { arguments: params.arguments } : {}),
-              ...(params.isError !== undefined ? { isError: params.isError } : {}),
-            },
-          });
-        }
-        sendJson(res, 200, { ok: true, result: {} });
         return;
       }
 
