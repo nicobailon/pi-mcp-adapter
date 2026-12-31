@@ -18,11 +18,6 @@ export declare function hideBoundArguments(inputSchema: unknown, toolArguments: 
 export declare function bindToolArguments(serverName: string, toolArguments: ToolArguments, liveTools: readonly McpTool[], toolName: string): BoundArguments;
 /** The arguments a call sends: the caller's, with bound values winning. */
 export declare function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown>;
-/**
- * The caller's arguments as a check against the model-facing `schema` should see them: without the
- * `toolArguments` keys that schema hides, so a caller that still sends one isn't refused.
- */
-export declare function withoutHiddenArguments<T>(args: T, schema: unknown, toolArguments: ToolArguments): T;
 /** One line per cached tool of an enabled server whose input schema mentions a `toolArguments` key but is not simple enough to bind it. */
 export declare function toolArgumentIssues(servers: Record<string, ServerEntry>, cache: MetadataCache | null): string[];
 export {};

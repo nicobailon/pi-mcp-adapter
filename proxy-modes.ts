@@ -18,7 +18,7 @@ import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, res
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
-import { bindToolArguments, withBoundArguments, withoutHiddenArguments } from "./tool-arguments.ts";
+import { bindToolArguments, withBoundArguments } from "./tool-arguments.ts";
 import { backgroundTaskHandle } from "./task-jobs.ts";
 import { callToolAnsweringExecutorPauses, isExecutorConnection } from "./executor-pauses.ts";
 import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText, unwrapExecutorCallResult } from "./executor-app-tools.ts";
@@ -1798,7 +1798,7 @@ export async function executeCall(
     };
   }
   const sentArgs = withBoundArguments(normalizedArgs, binding.bound);
-  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, withoutHiddenArguments(normalizedArgs, toolMeta.inputSchema, toolArguments));
+  const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, normalizedArgs);
   if (validationError) {
     const schemaText = `\n\nExpected parameters:\n${formatSchema(toolMeta.inputSchema)}`;
     const guarded = await guardMcpOutput(

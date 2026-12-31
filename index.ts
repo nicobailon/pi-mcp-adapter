@@ -21,7 +21,7 @@ import { buildScriptToolSavePrompt, checkScriptToolCode, checkScriptToolSave, sc
 import { namespaceProxyName } from "./mcp-references.ts";
 import { isServerInActiveFailureBackoff } from "./failure-backoff.ts";
 import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
-import { toolArgumentIssues, withoutHiddenArguments } from "./tool-arguments.ts";
+import { toolArgumentIssues } from "./tool-arguments.ts";
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
@@ -600,7 +600,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       ...(promptSnippet ? { promptSnippet: truncateAtWord(spec.description, 100) || `MCP tool from ${spec.serverName}` } : {}),
       parameters: toToolParameters(normalizeDirectToolInputSchema(spec.inputSchema)),
       ...(config.settings?.strictDirectToolArguments === true
-        ? { prepareArguments: (args: unknown) => prepareDirectToolArguments(spec.inputSchema, withoutHiddenArguments(args, spec.inputSchema, config.mcpServers[spec.serverName]?.toolArguments)) }
+        ? { prepareArguments: (args: unknown) => prepareDirectToolArguments(spec.inputSchema, args) }
         : {}),
       ...deferred,
       async execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback<Record<string, unknown>> | undefined, ctx: ExtensionContext): Promise<AgentToolResult<Record<string, unknown>>> {

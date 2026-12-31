@@ -45,17 +45,6 @@ export function bindToolArguments(serverName, toolArguments, liveTools, toolName
 export function withBoundArguments(args, bound) {
     return Object.keys(bound).length === 0 ? args : { ...args, ...bound };
 }
-/**
- * The caller's arguments as a check against the model-facing `schema` should see them: without the
- * `toolArguments` keys that schema hides, so a caller that still sends one isn't refused.
- */
-export function withoutHiddenArguments(args, schema, toolArguments) {
-    if (!toolArguments || !isSimpleSchema(schema) || !isRecord(args))
-        return args;
-    const declared = isRecord(schema.properties) ? schema.properties : {};
-    const hidden = Object.keys(toolArguments).filter((key) => !Object.hasOwn(declared, key) && Object.hasOwn(args, key));
-    return hidden.length === 0 ? args : Object.fromEntries(Object.entries(args).filter(([key]) => !hidden.includes(key)));
-}
 /** One line per cached tool of an enabled server whose input schema mentions a `toolArguments` key but is not simple enough to bind it. */
 export function toolArgumentIssues(servers, cache) {
     const issues = [];

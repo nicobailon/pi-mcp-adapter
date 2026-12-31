@@ -44,11 +44,14 @@ describe("toolArguments on calls", () => {
     vi.stubEnv("PI_MCP_TEST_CLOUD", "cloud-1");
     const { state, direct } = await connect({ cloudId: "${PI_MCP_TEST_CLOUD}" });
 
-    const proxied = await executeCall(state, "jira_get_issue", { issueIdOrKey: "PROJ-1", cloudId: "other" });
-    const called = await direct("call-1", { issueIdOrKey: "PROJ-2" });
+    const proxied = await executeCall(state, "jira_get_issue", { issueIdOrKey: "PROJ-1" });
+    const called = await direct("call-1", { issueIdOrKey: "PROJ-2", cloudId: "other" });
 
     expect(sent(proxied)).toEqual({ issueIdOrKey: "PROJ-1", cloudId: "cloud-1" });
     expect(sent(called)).toEqual({ issueIdOrKey: "PROJ-2", cloudId: "cloud-1" });
+    // This tool allows no arguments beyond the schema the caller is shown, which leaves the bound one out.
+    const refused = await executeCall(state, "jira_get_issue", { issueIdOrKey: "PROJ-1", cloudId: "other" });
+    expect(refused).toMatchObject({ content: [{ text: expect.stringContaining("additional properties") }], details: { error: "call_failed" } });
   });
 
   it("binds on the nested leg of a proxy hand-off, outside the handed-off arguments", async () => {
