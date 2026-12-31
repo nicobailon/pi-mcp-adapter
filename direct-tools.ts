@@ -249,10 +249,11 @@ export function createDirectToolExecutor(
     let approval: ToolCallApprovalResult | undefined;
     // A call handed to the background task registry leaves its in-flight count there.
     let backgrounded = false;
+    let release = () => {};
     try {
       // In flight from here so an idle check cannot close the server while the approval dialog is open.
       state.manager.touch(spec.serverName);
-      state.manager.incrementInFlight(spec.serverName);
+      release = state.manager.startInFlight(spec.serverName);
       approval = await ensureToolCallApproved(state, spec.serverName, {
         name: spec.prefixedName,
         originalName: spec.originalName,
@@ -357,6 +358,7 @@ export function createDirectToolExecutor(
           tool: spec.originalName,
           taskId,
           execution,
+          release,
           render: async (result) => {
             if (!result.isError) recordOutput(result);
             const guarded = await guardResult(result);
@@ -460,7 +462,7 @@ export function createDirectToolExecutor(
       if (uiSession?.reused) {
         uiSession.close();
       }
-      if (!backgrounded) state.manager.decrementInFlight(spec.serverName);
+      if (!backgrounded) release();
       state.manager.touch(spec.serverName);
     }
   };

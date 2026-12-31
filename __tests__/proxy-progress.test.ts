@@ -10,8 +10,7 @@ function connectedState(client: Record<string, unknown>, ui?: { notify: ReturnTy
     manager: {
       getConnection: vi.fn(() => ({ status: "connected", client, tools: [], resources: [] })),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       close: vi.fn(async () => undefined),
       getRequestOptions: vi.fn(() => ({ timeout: 5_000 })),
     },

@@ -49,6 +49,7 @@ import { FAILURE_BACKOFF_MS, getFailureAgeSeconds } from "./failure-backoff.ts";
 import {
   createSessionApprovalWriter,
   restoreSessionApprovalState,
+  revokeChangedSkillApprovals,
 } from "./session-approvals.ts";
 import { seedObservedOutputs } from "./output-shape.ts";
 import { BackgroundTaskRegistry, type HandedOffTask, type RenderedTaskResult } from "./task-jobs.ts";
@@ -660,12 +661,12 @@ export async function restoreBackgroundTasks(
     const configured = definition !== undefined && !isServerDisabled(definition);
     const connected = configured && await lazyConnect(state, task.server).catch(() => false);
     const connection = connected ? state.manager.getConnection(task.server) : undefined;
-    if (connection) state.manager.incrementInFlight(task.server);
     await registry.restore(
       {
         server: task.server,
         tool: task.tool,
         reference: task.reference,
+        release: connection ? state.manager.startInFlight(task.server) : () => {},
         render: renderFor(task.server),
         guard,
       },
@@ -800,6 +801,11 @@ function captureMetadata(
   const skills = connection.skillDiscoveryFailed
     ? sessionFallback ? sessionFallback.skills : existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.skills : undefined
     : connection.skills && serializeSkills(connection.skills, connection.skillListHints);
+  // Each listing revokes the allowances of skills whose files it lists differently, once: later captures reuse it.
+  if (connection.skills && !connection.skillDiscoveryFailed && !(state.checkedSkillListings ??= new WeakSet()).has(connection.skills)) {
+    state.checkedSkillListings.add(connection.skills);
+    revokeChangedSkillApprovals(state, serverName, connection.skills);
+  }
   const listedIn = listingDirectory(definition, state.cwd);
   const entry: ServerCacheEntry = {
     configHash,
@@ -900,7 +906,7 @@ export function refreshExecutorCatalog(state: McpExtensionState, serverName: str
   const pass = (async () => {
     let landed = false;
     // Counts as a call in progress, so the idle check doesn't close the connection mid-pass.
-    state.manager.incrementInFlight(serverName);
+    const release = state.manager.startInFlight(serverName);
     try {
       const catalog = await fetchExecutorCatalog({
         client: connection.client,
@@ -924,7 +930,7 @@ export function refreshExecutorCatalog(state: McpExtensionState, serverName: str
       setExecutorCatalogNotes(state, serverName, [`${serverName}: Executor app catalog unavailable — ${message}`.slice(0, MAX_FAILURE_MESSAGE_CHARS)]);
     } finally {
       running.delete(serverName);
-      state.manager.decrementInFlight(serverName);
+      release();
     }
     // Outside the try, so a failure to sync the tool surface is never reported as the catalog being unavailable.
     if (landed) notifyToolMetadataUpdated(state, serverName, "executor-catalog");

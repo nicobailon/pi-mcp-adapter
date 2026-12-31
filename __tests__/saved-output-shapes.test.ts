@@ -17,7 +17,7 @@ function sessionState(tools: object[], toolListHints?: { cacheScope: "private" }
     config: { mcpServers: { demo: definition } },
     manager: {
       getConnection: () => connection,
-      touch() {}, incrementInFlight() {}, decrementInFlight() {}, getRequestOptions() {},
+      touch() {}, startInFlight() { return () => {}; }, getRequestOptions() {},
     },
     toolMetadata: new Map([["demo", [{ name: "demo_list", originalName: "list", description: "List things", inputSchema: { type: "object" } }]]]),
     serverInstructions: new Map(),

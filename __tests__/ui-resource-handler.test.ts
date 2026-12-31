@@ -66,8 +66,7 @@ describe("UiResourceHandler", () => {
         reconnect: vi.fn().mockResolvedValue(fresh),
         getRequestOptions: vi.fn().mockReturnValue(undefined),
         touch: vi.fn(),
-        incrementInFlight: vi.fn(),
-        decrementInFlight: vi.fn(),
+        startInFlight: vi.fn(() => vi.fn()),
       });
       const config = { mcpServers: { server: { url: "https://example.test/mcp" } } };
       const handler = new UiResourceHandler(manager);
@@ -78,8 +77,8 @@ describe("UiResourceHandler", () => {
       expect(stale.client.readResource).toHaveBeenCalledTimes(1);
       expect(fresh.client.readResource).toHaveBeenCalledTimes(1);
       expect(manager.reconnect).toHaveBeenCalledWith("server", config.mcpServers.server, stale);
-      expect(manager.incrementInFlight).toHaveBeenCalledWith("server");
-      expect(manager.decrementInFlight).toHaveBeenCalledWith("server");
+      expect(manager.startInFlight).toHaveBeenCalledWith("server");
+      expect(manager.startInFlight.mock.results[0]!.value).toHaveBeenCalledTimes(1);
     });
 
     it("reads and returns HTML from text content", async () => {

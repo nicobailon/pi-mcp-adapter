@@ -23,6 +23,8 @@ export interface BackgroundTaskStart {
   tool: string;
   taskId: string;
   execution: BackgroundToolExecution;
+  /** Ends the call's in-flight count, which the registry holds until the task settles. */
+  release: () => void;
   /** Renders a completed tool result the way the call site renders an inline one. */
   render: (result: Record<string, unknown>) => Promise<RenderedTaskResult>;
   /** Bounds a failure or cancel reason, which may come from the server, with the call site's output guard. */
@@ -128,7 +130,7 @@ export class BackgroundTaskRegistry {
   private stopping = false;
 
   constructor(
-    private readonly manager: Pick<McpServerManager, "decrementInFlight" | "touch">,
+    private readonly manager: Pick<McpServerManager, "touch">,
     private readonly sendMessage: SendMessageFn,
     private readonly ownerSignal: AbortSignal,
     private readonly onChange: () => void = () => {},
@@ -432,7 +434,7 @@ export class BackgroundTaskRegistry {
     this.remove(entry);
     this.pendingDelivery.delete(entry);
     entry.releaseCancel();
-    this.manager.decrementInFlight(entry.server);
+    entry.release();
     this.manager.touch(entry.server);
     entry.finish();
   }

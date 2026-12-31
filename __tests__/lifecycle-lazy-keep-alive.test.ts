@@ -649,8 +649,7 @@ describe("lazy-keep-alive lifecycle", () => {
       }),
       isIdle: vi.fn(() => false),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     };
     const state = {
@@ -732,6 +731,32 @@ describe("lazy-keep-alive lifecycle", () => {
 
     expect(fake.closeCalls).toContain("srv");
     expect(fake.connections.has("srv")).toBe(false);
+  });
+
+  it.each([false, true])("still closes every server at shutdown when a removed server's close fails, and reports each failure (closeAll fails too: %s)", async (closeAllFails) => {
+    const def = makeDefinition("keep-alive");
+    lifecycle.registerServer("removed", def);
+    lifecycle.markKeepAlive("removed", def);
+    let resolveConnect!: (connection: FakeConnection) => void;
+    fake.connect = vi.fn(() => new Promise<FakeConnection>((resolve) => { resolveConnect = resolve; })) as never;
+    let rejectClose!: (error: Error) => void;
+    fake.close = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectClose = reject; }));
+    const closeAll = vi.fn(async () => { if (closeAllFails) throw new Error("closeAll failed"); });
+    Object.assign(fake, { closeAll });
+
+    const convergence = lifecycle.ensureConverged().catch(() => {});
+    await vi.waitFor(() => expect(fake.connect).toHaveBeenCalled());
+    lifecycle.unregisterServer("removed");
+    resolveConnect(fake.setConnection("removed", "needs-auth")!);
+    await vi.waitFor(() => expect(fake.close).toHaveBeenCalledWith("removed"));
+    const shutdown = lifecycle.gracefulShutdown();
+    rejectClose(new Error("close failed"));
+
+    const failure = await shutdown.catch((error: unknown) => error);
+    const failures = failure instanceof AggregateError ? failure.errors : [failure];
+    expect(failures.map((error: Error) => error.message)).toEqual(["close failed", ...(closeAllFails ? ["closeAll failed"] : [])]);
+    await convergence;
+    expect(closeAll).toHaveBeenCalledTimes(1);
   });
 
   it("does not record retry state from a stale pass against a same-name replacement", async () => {

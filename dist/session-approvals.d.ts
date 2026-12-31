@@ -1,3 +1,4 @@
+import type { Skill } from "@modelcontextprotocol/client/ext/skills";
 import type { McpExtensionState } from "./state.ts";
 import type { ToolMetadata } from "./types.ts";
 export declare const MCP_APPROVAL_CUSTOM_TYPE = "mcp-approval-v1";
@@ -14,6 +15,14 @@ export type SessionApprovalEntry = {
     kind: "iframe";
     decision: "allow" | "deny";
     serverName: string;
+} | {
+    version: 1;
+    kind: "skill";
+    decision: "allow_for_session" | "revoke";
+    serverName: string;
+    configHash: string;
+    skillUri: string;
+    manifestHash: string;
 }
 /** A skill of this server was loaded on this branch. */
  | {
@@ -53,4 +62,16 @@ export declare function getServerApprovalIdentity(state: McpExtensionState, serv
     hash: string;
 } | undefined;
 export declare function restoreSessionApprovalState(state: McpExtensionState, branchEntries: readonly unknown[]): void;
+/** The server may spell the URI of a skill or file in several ways, and the SDK accepts each, so they compare by the normalized one. */
+export declare function skillUriOf(entry: {
+    uri: string;
+}): string;
+/**
+ * "allowed" when the user allowed this version of the skill, from this server config, for the session; "changed" when they
+ * allowed another version or the allowance was revoked since.
+ */
+export declare function skillApproval(state: McpExtensionState, serverName: string, entry: Skill): "allowed" | "changed" | undefined;
+export declare function rememberSkillApproval(state: McpExtensionState, serverName: string, entry: Skill): void;
+/** A fresh entry, from a listing or a get, that lists other files than the allowed version revokes it for good. */
+export declare function revokeChangedSkillApprovals(state: McpExtensionState, serverName: string, entries: ReadonlyArray<Pick<Skill, "uri" | "resources">>): void;
 export {};

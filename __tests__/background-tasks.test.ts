@@ -28,11 +28,11 @@ function pendingTask() {
 function taskState(execution: unknown, options: { background?: boolean } = {}) {
   const callTool = vi.fn(async (_name: string, _args: unknown, _options: { signal?: AbortSignal }) => execution);
   const sendMessage = vi.fn();
+  const released = vi.fn();
   const manager = {
     getConnection: vi.fn(() => ({ status: "connected", client: {}, taskSession: { callTool }, tools: [], resources: [] })),
     touch: vi.fn(),
-    incrementInFlight: vi.fn(),
-    decrementInFlight: vi.fn(),
+    startInFlight: vi.fn(() => released),
     getRequestOptions: vi.fn(() => undefined),
   };
   const owner = new AbortController();
@@ -53,7 +53,7 @@ function taskState(execution: unknown, options: { background?: boolean } = {}) {
   } as any;
   // Resolves once the registry has delivered the outcome and released the server.
   const delivered = () => start.mock.results[0]!.value as Promise<void>;
-  return { state, callTool, sendMessage, manager, delivered, owner };
+  return { state, callTool, sendMessage, released, delivered, owner };
 }
 
 const HANDLE_TEXT = 'Task t-1 started on demo/build. Do not call the tool again; the result arrives later in a message that starts "MCP task t-1". To stop it, call mcp({ cancelTask: "demo/t-1" }).';
@@ -97,7 +97,7 @@ describe("completed background task recovery", () => {
     const session = completedTaskSession(cancel);
     const replacement = completedTaskSession(cancel);
     const persisted: HandedOffTask[] = [];
-    const manager = { decrementInFlight: vi.fn(), touch: vi.fn() };
+    const released = vi.fn();
     const owner = new AbortController();
     let finishStage!: () => void;
     const stageGate = new Promise<void>(resolve => { finishStage = resolve; });
@@ -111,7 +111,7 @@ describe("completed background task recovery", () => {
       deliveredMessages.push(message);
       delivery?.onSent();
     });
-    const tasks = new BackgroundTaskRegistry(manager, sendMessage, owner.signal, undefined, task => persisted.push(task));
+    const tasks = new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, owner.signal, undefined, task => persisted.push(task));
     const render = async (result: Record<string, unknown>) => ({
       content: result.content as Array<{ type: "text"; text: string }>,
       details: {},
@@ -120,7 +120,7 @@ describe("completed background task recovery", () => {
     const execution = await session.callTool("build", {});
     if (execution.kind !== "task") throw new Error("Expected a task-backed execution");
     const done = tasks.start({
-      server: "demo", tool: "build", taskId: execution.handle.taskId, execution, guard,
+      server: "demo", tool: "build", taskId: execution.handle.taskId, execution, release: released, guard,
       render: async result => {
         if (stage === "rendering") await waitAtStage();
         return render(result);
@@ -138,12 +138,12 @@ describe("completed background task recovery", () => {
 
       expect(persisted).toHaveLength(1);
       expect(deliveredMessages).toEqual([]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       const recoveredSend = vi.fn();
-      const recoveredManager = { decrementInFlight: vi.fn(), touch: vi.fn() };
-      const recovered = new BackgroundTaskRegistry(recoveredManager, recoveredSend, new AbortController().signal);
+      const recoveredRelease = vi.fn();
+      const recovered = new BackgroundTaskRegistry({ touch: vi.fn() }, recoveredSend, new AbortController().signal);
 
-      await recovered.restore({ ...persisted[0]!, render, guard }, { taskSession: replacement, closed: () => false });
+      await recovered.restore({ ...persisted[0]!, release: recoveredRelease, render, guard }, { taskSession: replacement, closed: () => false });
 
       expect(recoveredSend).toHaveBeenCalledTimes(1);
       expect(recoveredSend.mock.calls[0]![0].content).toEqual([
@@ -151,7 +151,7 @@ describe("completed background task recovery", () => {
         { type: "text", text: "build ok" },
       ]);
       expect(recovered.size).toBe(0);
-      expect(recoveredManager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(recoveredRelease).toHaveBeenCalledTimes(1);
       expect(cancel).not.toHaveBeenCalled();
     } finally {
       finishStage();
@@ -164,7 +164,7 @@ describe("completed background task recovery", () => {
     const cancel = vi.fn();
     const session = completedTaskSession(cancel);
     const persisted: HandedOffTask[] = [];
-    const manager = { decrementInFlight: vi.fn(), touch: vi.fn() };
+    const released = vi.fn();
     const owner = new AbortController();
     let tasks!: BackgroundTaskRegistry;
     let shutdown: Promise<void> | undefined;
@@ -175,12 +175,13 @@ describe("completed background task recovery", () => {
       delivery?.onSent();
       shutdown = tasks.handOffForShutdown();
     };
-    tasks = new BackgroundTaskRegistry(manager, sendMessage, owner.signal, undefined, task => persisted.push(task));
+    tasks = new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, owner.signal, undefined, task => persisted.push(task));
     const execution = await session.callTool("build", {});
     if (execution.kind !== "task") throw new Error("Expected a task-backed execution");
     try {
       await tasks.start({
         server: "demo", tool: "build", taskId: execution.handle.taskId, execution,
+        release: released,
         render: async result => ({ content: result.content as Array<{ type: "text"; text: string }>, details: {} }),
         guard: async text => ({ content: [{ type: "text", text }], details: {} }),
       });
@@ -195,7 +196,7 @@ describe("completed background task recovery", () => {
       expect(persisted).toEqual([]);
       expect(tasks.size).toBe(0);
       expect(tasks.list()).toEqual([]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       expect(cancel).not.toHaveBeenCalled();
     } finally {
       await session.close();
@@ -210,15 +211,16 @@ describe("completed background task recovery", () => {
     await execution.settle();
     const reference = execution.serializeReference();
     const persisted: HandedOffTask[] = [];
-    const manager = { decrementInFlight: vi.fn(), touch: vi.fn() };
+    const released = vi.fn();
     const sendMessage = vi.fn();
-    const tasks = new BackgroundTaskRegistry(manager, sendMessage, new AbortController().signal, undefined, task => persisted.push(task));
+    const tasks = new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, new AbortController().signal, undefined, task => persisted.push(task));
     let finishGuard!: () => void;
     const guardGate = new Promise<void>(resolve => { finishGuard = resolve; });
     let beginGuard!: () => void;
     const guarding = new Promise<void>(resolve => { beginGuard = resolve; });
     const done = tasks.restore({
       server: "demo", tool: "build", reference,
+      release: released,
       render: async () => ({ content: [], details: {} }),
       guard: async text => {
         beginGuard();
@@ -235,7 +237,7 @@ describe("completed background task recovery", () => {
 
       expect(persisted).toEqual([{ key: "demo/t-1", server: "demo", tool: "build", reference }]);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       expect(tasks.list()).toEqual([]);
       expect(cancel).not.toHaveBeenCalled();
     } finally {
@@ -249,14 +251,14 @@ describe("completed background task recovery", () => {
 describe("background MCP tasks through the proxy", () => {
   it("returns the task handle before the task finishes, then delivers the result once as a follow-up", async () => {
     const { execution, finish } = pendingTask();
-    const { state, sendMessage, manager, delivered } = taskState(execution);
+    const { state, sendMessage, released, delivered } = taskState(execution);
 
     const result = await executeCall(state, "demo_build", {});
 
     expect(result.content).toEqual([{ type: "text", text: HANDLE_TEXT }]);
     expect(result.details).toMatchObject({ mode: "call", server: "demo", tool: "build", task: { id: "t-1", server: "demo", tool: "build", status: "working" } });
     expect(sendMessage).not.toHaveBeenCalled();
-    expect(manager.decrementInFlight).not.toHaveBeenCalled();
+    expect(released).not.toHaveBeenCalled();
 
     finish({ status: "completed", result: { resultType: "complete", content: [{ type: "text", text: "build ok" }] } });
     await delivered();
@@ -275,7 +277,7 @@ describe("background MCP tasks through the proxy", () => {
       { triggerTurn: true, deliverAs: "followUp" },
       expect.objectContaining({ isCurrent: expect.any(Function), onSent: expect.any(Function) }),
     );
-    expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the task running when the tool call is aborted after the handle came back", async () => {
@@ -383,14 +385,14 @@ describe("background MCP tasks through direct tools", () => {
 
   it("returns the task handle before the task finishes, then delivers the result once as a follow-up", async () => {
     const { execution, finish } = pendingTask();
-    const { state, sendMessage, manager, delivered } = taskState(execution);
+    const { state, sendMessage, released, delivered } = taskState(execution);
 
     const result = await run(state);
 
     expect(result.content).toEqual([{ type: "text", text: HANDLE_TEXT }]);
     expect(result.details).toEqual({ server: "demo", tool: "build", task: { id: "t-1", server: "demo", tool: "build", status: "working" } });
     expect(sendMessage).not.toHaveBeenCalled();
-    expect(manager.decrementInFlight).not.toHaveBeenCalled();
+    expect(released).not.toHaveBeenCalled();
 
     finish({ status: "completed", result: { content: [{ type: "text", text: "build ok" }] } });
     await delivered();
@@ -406,7 +408,7 @@ describe("background MCP tasks through direct tools", () => {
       { triggerTurn: true, deliverAs: "followUp" },
       expect.objectContaining({ isCurrent: expect.any(Function), onSent: expect.any(Function) }),
     );
-    expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the task running when the tool call is aborted after the handle came back", async () => {
