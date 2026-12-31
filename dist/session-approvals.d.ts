@@ -18,7 +18,7 @@ export type SessionApprovalEntry = {
 /** A skill of this server was loaded on this branch. */
  | {
     version: 1;
-    kind: "skill";
+    kind: "skill_loaded";
     serverName: string;
 }
 /** The user allowed reads of serverName's resources while a skill of skillServerName is loaded, for both configs. */

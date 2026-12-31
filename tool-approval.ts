@@ -249,7 +249,7 @@ async function ensureSkillReadAllowed(state: McpExtensionState, serverName: stri
       "",
       `The model wants to read ${sanitizeTerminalText(uri)} from ${reader}. The skill's instructions come from ${shown} and could lead the model to bring data from ${reader} into this conversation.`,
       "",
-      `Allow for this session lets the model read any resource of ${reader} while these skills are loaded, until the session or branch changes.`,
+      `If you allow it, the model can read any resource of ${reader} while a skill from ${shown} is loaded, without asking again in this session.`,
     ].join("\n");
     const dialog = abortable(state.ui.select(text, ["Deny", "Allow for this session"], signal ? { signal } : {}), signal).then((choice) => {
       signal?.throwIfAborted();

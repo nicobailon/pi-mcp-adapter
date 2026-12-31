@@ -24,7 +24,7 @@ export type SessionApprovalEntry =
       serverName: string;
     }
   /** A skill of this server was loaded on this branch. */
-  | { version: 1; kind: "skill"; serverName: string }
+  | { version: 1; kind: "skill_loaded"; serverName: string }
   /** The user allowed reads of serverName's resources while a skill of skillServerName is loaded, for both configs. */
   | { version: 1; kind: "skill_read"; skillServerName: string; serverName: string; configHash: string };
 
@@ -40,7 +40,7 @@ const TOOL_APPROVAL_KEYS = [
   "argsHash",
 ] as const;
 const IFRAME_APPROVAL_KEYS = ["version", "kind", "decision", "serverName"] as const;
-const SKILL_KEYS = ["version", "kind", "serverName"] as const;
+const SKILL_LOADED_KEYS = ["version", "kind", "serverName"] as const;
 const SKILL_READ_KEYS = ["version", "kind", "skillServerName", "serverName", "configHash"] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
@@ -115,7 +115,7 @@ function isSessionApprovalEntry(value: unknown): value is SessionApprovalEntry {
       && (value.decision === "allow" || value.decision === "deny");
   }
 
-  if (value.kind === "skill") return hasExactKeys(value, SKILL_KEYS);
+  if (value.kind === "skill_loaded") return hasExactKeys(value, SKILL_LOADED_KEYS);
   if (value.kind === "skill_read") {
     return hasExactKeys(value, SKILL_READ_KEYS) && isNonEmptyString(value.skillServerName) && isSha256(value.configHash);
   }
@@ -180,7 +180,7 @@ export function rememberSkillServer(state: McpExtensionState, serverName: string
   const servers = state.skillServers ??= new Set();
   if (servers.has(serverName)) return;
   servers.add(serverName);
-  persist(state, { version: 1, kind: "skill", serverName });
+  persist(state, { version: 1, kind: "skill_loaded", serverName });
 }
 
 function skillReadConfigHash(state: McpExtensionState, skillServerName: string, serverName: string): string {
@@ -235,7 +235,7 @@ export function restoreSessionApprovalState(
     if (!isApprovalCustomEntry(entry)) continue;
     if (!isSessionApprovalEntry(entry.data)) continue;
 
-    if (entry.data.kind === "skill") {
+    if (entry.data.kind === "skill_loaded") {
       state.skillServers.add(entry.data.serverName);
       continue;
     }

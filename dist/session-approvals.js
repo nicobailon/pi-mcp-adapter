@@ -13,7 +13,7 @@ const TOOL_APPROVAL_KEYS = [
     "argsHash",
 ];
 const IFRAME_APPROVAL_KEYS = ["version", "kind", "decision", "serverName"];
-const SKILL_KEYS = ["version", "kind", "serverName"];
+const SKILL_LOADED_KEYS = ["version", "kind", "serverName"];
 const SKILL_READ_KEYS = ["version", "kind", "skillServerName", "serverName", "configHash"];
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 export function computeToolArgumentsHash(args) {
@@ -66,8 +66,8 @@ function isSessionApprovalEntry(value) {
         return hasExactKeys(value, IFRAME_APPROVAL_KEYS)
             && (value.decision === "allow" || value.decision === "deny");
     }
-    if (value.kind === "skill")
-        return hasExactKeys(value, SKILL_KEYS);
+    if (value.kind === "skill_loaded")
+        return hasExactKeys(value, SKILL_LOADED_KEYS);
     if (value.kind === "skill_read") {
         return hasExactKeys(value, SKILL_READ_KEYS) && isNonEmptyString(value.skillServerName) && isSha256(value.configHash);
     }
@@ -122,7 +122,7 @@ export function rememberSkillServer(state, serverName) {
     if (servers.has(serverName))
         return;
     servers.add(serverName);
-    persist(state, { version: 1, kind: "skill", serverName });
+    persist(state, { version: 1, kind: "skill_loaded", serverName });
 }
 function skillReadConfigHash(state, skillServerName, serverName) {
     const hashOf = (name) => {
@@ -170,7 +170,7 @@ export function restoreSessionApprovalState(state, branchEntries) {
             continue;
         if (!isSessionApprovalEntry(entry.data))
             continue;
-        if (entry.data.kind === "skill") {
+        if (entry.data.kind === "skill_loaded") {
             state.skillServers.add(entry.data.serverName);
             continue;
         }

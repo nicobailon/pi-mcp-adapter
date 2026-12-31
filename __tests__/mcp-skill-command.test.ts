@@ -389,7 +389,7 @@ describe("resource reads of another server while a skill is loaded", () => {
       "",
       'The model wants to read note://notes from "notes". The skill\'s instructions come from MCP servers "demo", "tamperedFiles" and could lead the model to bring data from "notes" into this conversation.',
       "",
-      'Allow for this session lets the model read any resource of "notes" while these skills are loaded, until the session or branch changes.',
+      'If you allow it, the model can read any resource of "notes" while a skill from MCP servers "demo", "tamperedFiles" is loaded, without asking again in this session.',
     ].join("\n"), ["Deny", "Allow for this session"], { signal: expect.any(AbortSignal) }]]);
     select.mockImplementation(async () => {
       sentBefore.push([reads("notes"), reads("direct")]);
