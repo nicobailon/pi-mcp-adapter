@@ -16,6 +16,10 @@ describe("projectToolSchema", () => {
     expect(projectToolSchema(schema, binding)).toEqual({ schema, keys: [] });
   });
 
+  it("counts the bound arguments toward the schema's property limits", () => {
+    expect(projectToolSchema({ ...jiraIssue, minProperties: 2, maxProperties: 2 }, binding).schema).toMatchObject({ minProperties: 1, maxProperties: 1 });
+  });
+
   it("refuses a binding that a composed or referenced part of the schema also uses", () => {
     const conditional = { ...jiraIssue, if: { required: ["cloudId"] }, then: { required: ["projectKey"] } };
     const referenced = { $ref: "#/$defs/Args", $defs: { Args: jiraIssue } };

@@ -31,6 +31,12 @@ export function projectToolSchema(inputSchema, toolArguments) {
     if (Array.isArray(inputSchema.required)) {
         projected.required = required.filter((key) => !applicable.includes(key));
     }
+    // The bound keys are always sent, so the caller's share of a property count is smaller by that many.
+    for (const limit of ["minProperties", "maxProperties"]) {
+        const count = inputSchema[limit];
+        if (typeof count === "number")
+            projected[limit] = Math.max(0, count - applicable.length);
+    }
     return { schema: projected, keys: applicable };
 }
 /** The `inputSchema` and `boundArguments` fields of a server tool's metadata or direct spec. */

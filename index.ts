@@ -532,6 +532,8 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       prefixedName: spec.prefixedName,
       description: spec.description,
       inputSchema: spec.inputSchema,
+      // The closure sends these, and dropping one can leave the projected schema unchanged.
+      boundArguments: spec.boundArguments,
       resourceUri: spec.resourceUri,
       uiResourceUri: spec.uiResourceUri,
       uiStreamMode: spec.uiStreamMode,
