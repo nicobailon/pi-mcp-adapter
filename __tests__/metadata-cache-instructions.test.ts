@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadMetadataCache, saveMetadataCache, type ServerCacheEntry } from "../metadata-cache.ts";
 
 describe("metadata cache instructions", () => {
@@ -70,4 +73,26 @@ describe("metadata cache instructions", () => {
       second: { ...entry, cachedAt: 2 },
     });
   });
+
+  it("keeps every listing when two Pi processes save at the same time", async () => {
+    const saves = `const { saveMetadataCache } = await import(process.argv[1]);
+      process.stdout.write("ready");
+      process.stdin.once("data", () => {
+        for (let index = 0; index < 100; index += 1) {
+          saveMetadataCache({ version: 1, servers: { [process.argv[2] + index]: { configHash: "hash", tools: [], resources: [], cachedAt: 1 } } });
+        }
+        process.exit(0);
+      });`;
+    const modulePath = fileURLToPath(new URL("../metadata-cache.ts", import.meta.url));
+    const writers = ["a", "b"].map(id => spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", saves, modulePath, id], {
+      env: { ...process.env, PI_CODING_AGENT_DIR: dir },
+      stdio: ["pipe", "pipe", "inherit"],
+    }));
+    await Promise.all(writers.map(child => once(child.stdout, "data")));
+    const exits = writers.map(child => once(child, "exit"));
+    for (const child of writers) child.stdin.end("go");
+
+    expect((await Promise.all(exits)).map(([code]) => code)).toEqual([0, 0]);
+    expect(Object.keys(loadMetadataCache()?.servers ?? {})).toHaveLength(200);
+  }, 20_000);
 });

@@ -1,5 +1,5 @@
 // metadata-cache.ts - Persistent MCP metadata cache
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { getAgentPath } from "./agent-dir.js";
 import { createHash } from "node:crypto";
@@ -17,6 +17,13 @@ const MAX_CACHED_SKILLS = 1000;
 const MAX_SKILL_NAME = 64;
 const MAX_SKILL_DESCRIPTION = 256;
 const MAX_SKILL_URI = 2048;
+// How long a save waits for another Pi process's save of the cache file before writing without the lock.
+// It bounds how long the event loop can block; one save holds the lock for a few milliseconds, tens for a cache of
+// several MB. The wait is counted in polls, since timers and clocks may be faked; each poll can oversleep a little.
+const CACHE_LOCK_WAIT_MS = 150;
+const CACHE_LOCK_POLL_MS = 5;
+// A lock this old outlived any save, so the process holding it died.
+const CACHE_LOCK_STALE_MS = 2_000;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
 }
@@ -170,6 +177,56 @@ function updateMetadataCacheFile(sessionDirectory, update) {
     const cachePath = getMetadataCachePath();
     const dir = dirname(cachePath);
     mkdirSync(dir, { recursive: true });
+    // Other Pi processes save to the same file; without the lock one would overwrite what another saved meanwhile.
+    const lockPath = `${cachePath}.lock`;
+    const locked = lockCacheFile(lockPath);
+    try {
+        applyCacheFileUpdate(cachePath, sessionDirectory, update);
+    }
+    finally {
+        if (locked) {
+            try {
+                rmdirSync(lockPath);
+            }
+            catch {
+                // Another process took it over as stale.
+            }
+        }
+    }
+}
+/** Creates the lock directory, waiting briefly for another holder. False means the save goes ahead without it. */
+function lockCacheFile(lockPath) {
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    for (let attempt = 0; attempt < CACHE_LOCK_WAIT_MS / CACHE_LOCK_POLL_MS; attempt += 1) {
+        try {
+            mkdirSync(lockPath);
+            return true;
+        }
+        catch (error) {
+            if (error.code !== "EEXIST")
+                return false;
+        }
+        let stale;
+        try {
+            stale = Date.now() - statSync(lockPath).mtimeMs > CACHE_LOCK_STALE_MS;
+        }
+        catch {
+            continue; // Released meanwhile.
+        }
+        if (stale) {
+            try {
+                rmdirSync(lockPath);
+                continue;
+            }
+            catch {
+                // Someone else removed it first, or it can't be removed and the wait runs out.
+            }
+        }
+        Atomics.wait(pause, 0, 0, CACHE_LOCK_POLL_MS);
+    }
+    return false;
+}
+function applyCacheFileUpdate(cachePath, sessionDirectory, update) {
     let servers = {};
     try {
         if (existsSync(cachePath)) {
