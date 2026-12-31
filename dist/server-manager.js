@@ -1,6 +1,6 @@
 import { mkdirSync, statSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
-import { basename } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { Client, SdkError, SdkErrorCode, SdkHttpError, SseError, SSEClientTransport, StreamableHTTPClientTransport, UnauthorizedError, RegistrationRejectedError, } from "@modelcontextprotocol/client";
@@ -925,7 +925,10 @@ export class McpServerManager {
             let args = literalArgs
                 ? [...(definition.args ?? [])]
                 : (definition.args ?? []).map((argument) => expandHomePath(interpolateEnvVars(argument)) ?? argument);
-            const cwd = (literalCwd ? expandHomePath(definition.cwd) : resolveConfigPath(definition.cwd)) ?? this.defaultCwd;
+            const configuredCwd = literalCwd ? expandHomePath(definition.cwd) : resolveConfigPath(definition.cwd);
+            const cwd = configuredCwd && this.defaultCwd && !isAbsolute(configuredCwd)
+                ? resolve(this.defaultCwd, configuredCwd)
+                : configuredCwd ?? this.defaultCwd;
             if (definition.pluginDataDir)
                 mkdirSync(definition.pluginDataDir, { recursive: true });
             if (cwd !== undefined) {
