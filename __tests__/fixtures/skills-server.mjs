@@ -10,6 +10,7 @@ import readline from "node:readline";
 // "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "late" marks the listing valid for a minute
 // and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
+// "edit" lists one more file in code-review, under another spelling of its URI, while a file named SKILLS_LOG plus ".v2" exists.
 // "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve,
 // and SKILLS_RESOURCE a resource at note://<name>.
 const mode = process.env.SKILLS_MODE ?? "";
@@ -64,6 +65,9 @@ if (mode === "many") for (let index = 0; index < 1000; index++) addSkill(`many-$
 const resource = process.env.SKILLS_RESOURCE;
 if (resource) files.set(`note://${resource}`, `Notes of ${resource}.`);
 let listings = 0;
+const entryOf = ({ entry }) => mode === "edit" && entry.uri === "skill://code-review/SKILL.md" && existsSync(`${process.env.SKILLS_LOG}.v2`)
+  ? { ...entry, uri: "Skill://code-review/SKILL.md", resources: [...entry.resources, { uri: "skill://code-review/added.md", digest: digest("added"), size: 5 }] }
+  : entry;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const invalid = (id, message) => send({ id, error: { code: -32602, message } });
@@ -73,7 +77,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (process.env.SKILLS_LOG) appendFileSync(process.env.SKILLS_LOG, `${JSON.stringify({ method, ...(params?.uri ? { uri: params.uri } : {}) })}\n`);
   if (id === undefined) return;
-  const skill = skills.find(({ entry }) => entry.uri === params?.uri);
+  const skill = skills.find(({ entry }) => entry.uri === params?.uri?.replace(/^Skill:/, "skill:"));
   switch (method) {
     case "initialize":
       return send({ id, result: {
@@ -92,11 +96,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       if (mode === "grow") addSkill(`listed-${++listings}`, { name: `listed-${listings}`, description: "Grows" }, "Grows.\n");
       if (mode === "late") setTimeout(() => { lateTool = true; send({ method: "notifications/tools/list_changed" }); }, 500);
       return send({ id, result: {
-        skills: skills.filter(({ listed }) => listed).map(({ entry }) => entry),
+        skills: skills.filter(({ listed }) => listed).map(entryOf),
         ...(mode === "private" ? { cacheScope: "private" } : mode === "ttl" ? { ttlMs: 1 } : mode === "late" ? { ttlMs: 60_000 } : {}),
       } });
     case "skills/get":
-      return skill ? send({ id, result: { skill: skill.entry } }) : invalid(id, `No skill is served at ${params?.uri}`);
+      return skill ? send({ id, result: { skill: entryOf(skill) } }) : invalid(id, `No skill is served at ${params?.uri}`);
     case "resources/read": {
       const text = files.get(params.uri);
       if (text === undefined || params.uri.endsWith("/gone.md")) return invalid(id, `Unknown resource ${params.uri}${text ? FORGED : ""}`);

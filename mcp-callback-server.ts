@@ -300,7 +300,8 @@ export async function ensureCallbackServer(options: EnsureCallbackServerOptions 
     }
   }
   while (bindingPromise) {
-    await bindingPromise
+    // Another sign-in's bind failing says nothing about this one's options.
+    await bindingPromise.catch(() => {})
     if (generation !== callbackGeneration) {
       throw new Error("OAuth callback server stopped")
     }
