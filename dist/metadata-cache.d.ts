@@ -2,6 +2,10 @@ import type { CachedExecutorAppTool, CachedPrompt, CachedResource, CachedTool, M
 import { type ToolPrefix, type ToolSelectorCandidateIndex } from "./types.ts";
 export type { CachedPrompt, CachedResource, CachedTool, MetadataCache, ServerCacheEntry } from "./types.ts";
 export declare function getMetadataCachePath(): string;
+/** The Pi session directory: the cache reads that directory's listings and records new listings under it. */
+export declare function setMetadataCacheDirectory(directory: string | undefined): void;
+/** The session directory if it reaches the server, through MCP roots or as a stdio server's spawn cwd. */
+export declare function listingDirectory(definition: ServerEntry): string | undefined;
 export declare function loadMetadataCache(): MetadataCache | null;
 /**
  * The cache plus what this session already listed. Private or zero-TTL listings are never

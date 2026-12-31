@@ -13,6 +13,7 @@ import {
   isExecutorAppToolAllowed,
   isServerCacheValid,
   keepOutputShapes,
+  listingDirectory,
   loadMetadataCache,
   reconstructPromptMetadata,
   reconstructToolMetadata,
@@ -22,6 +23,7 @@ import {
   serializePrompts,
   serializeResources,
   serializeTools,
+  setMetadataCacheDirectory,
   withSessionMetadata,
   type MetadataCache,
   type ServerCacheEntry,
@@ -135,6 +137,7 @@ export async function initializeMcp(
     console.warn(`Ignoring --mcp-project-servers ${JSON.stringify(projectServersFlag)}; the only accepted value is "allow"`);
   }
   const cwd = ctx.cwd;
+  setMetadataCacheDirectory(cwd);
   const hasUI = ctx.hasUI;
   const mode = ctx.mode;
   const rawUi = hasUI ? ctx.ui : undefined;
@@ -778,6 +781,7 @@ function captureMetadata(
   // A reconnect keeps the Executor app catalog this session or a valid cache entry already has.
   const executorApps = sessionFallback?.executorApps
     ?? (existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.executorApps : undefined);
+  const listedIn = listingDirectory(definition);
   const entry: ServerCacheEntry = {
     configHash,
     tools,
@@ -789,6 +793,7 @@ function captureMetadata(
     ...(outputShapes !== undefined ? { outputShapes } : {}),
     ...(executorApps !== undefined ? { executorApps } : {}),
     cachedAt: Date.now(),
+    ...(listedIn !== undefined ? { listedIn } : {}),
   };
 
   (state.sessionMetadata ??= new Map()).set(serverName, entry);

@@ -10,8 +10,21 @@ import { resourceNameToToolName } from "./resource-tools.js";
 import { extractToolAnnotations, extractToolUiStreamMode, interpolateEnvRecord, interpolateEnvVars, resolveBearerToken, resolveConfigPath, resolveServerUrl, stableStringify, } from "./utils.js";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.js";
 const CACHE_VERSION = 1;
+// Directories a server keeps listings for, once its listing was seen to depend on the directory.
+const MAX_DIRECTORY_LISTINGS = 8;
+let sessionDirectory;
 export function getMetadataCachePath() {
     return getAgentPath("mcp-cache.json");
+}
+/** The Pi session directory: the cache reads that directory's listings and records new listings under it. */
+export function setMetadataCacheDirectory(directory) {
+    sessionDirectory = directory;
+}
+/** The session directory if it reaches the server, through MCP roots or as a stdio server's spawn cwd. */
+export function listingDirectory(definition) {
+    if (definition.roots !== false)
+        return sessionDirectory;
+    return definition.command && !definition.cwd ? sessionDirectory : undefined;
 }
 export function loadMetadataCache() {
     const cachePath = getMetadataCachePath();
@@ -25,11 +38,56 @@ export function loadMetadataCache() {
             return null;
         if (!raw.servers || typeof raw.servers !== "object")
             return null;
-        return raw;
+        return { ...raw, servers: forSessionDirectory(raw.servers) };
     }
     catch {
         return null;
     }
+}
+/**
+ * The cache as the session directory sees it. A server with per-directory listings shows this directory's
+ * listing, or is missing until a connect lists it here; every other entry is shared by all directories.
+ */
+function forSessionDirectory(servers) {
+    if (sessionDirectory === undefined)
+        return servers;
+    const view = {};
+    for (const [name, entry] of Object.entries(servers)) {
+        const listing = entry?.byDirectory?.[sessionDirectory];
+        if (!entry?.byDirectory)
+            view[name] = entry;
+        else if (listing)
+            view[name] = { ...listing, listedIn: sessionDirectory };
+    }
+    return view;
+}
+function withoutDirectory(entry) {
+    const { listedIn: _directory, byDirectory: _listings, ...listing } = entry;
+    return listing;
+}
+function listingKey(entry) {
+    return stableStringify({ tools: entry.tools, resources: entry.resources, prompts: entry.prompts, instructions: entry.instructions });
+}
+/**
+ * Places a new listing over the entry on disk. A server keeps one shared entry until a listing made in one
+ * directory differs from the one made in another under the same config; from then on it keeps a listing per directory.
+ */
+function placeListing(disk, entry) {
+    const { byDirectory: _listings, ...listing } = entry;
+    const directory = listing.listedIn;
+    if (!directory || !disk || disk.configHash !== listing.configHash || listing.discoveryFailed)
+        return listing;
+    const known = disk.byDirectory
+        ?? (disk.listedIn && disk.listedIn !== directory && !disk.discoveryFailed && listingKey(disk) !== listingKey(listing)
+            ? { [disk.listedIn]: withoutDirectory(disk) }
+            : undefined);
+    if (!known)
+        return listing;
+    const byDirectory = Object.fromEntries([
+        [directory, withoutDirectory(listing)],
+        ...Object.entries(known).filter(([listedIn]) => listedIn !== directory),
+    ].slice(0, MAX_DIRECTORY_LISTINGS));
+    return { ...listing, byDirectory };
 }
 /**
  * The cache plus what this session already listed. Private or zero-TTL listings are never
@@ -107,9 +165,19 @@ function updateMetadataCacheFile(update) {
     catch {
         // Ignore parse errors and proceed with empty cache
     }
-    const next = update(servers);
-    if (!next)
+    const view = forSessionDirectory(servers);
+    const updated = update(view);
+    if (!updated)
         return;
+    const next = {};
+    for (const [name, entry] of Object.entries(updated)) {
+        next[name] = entry === view[name] ? servers[name] : placeListing(servers[name], entry);
+    }
+    // Listings this directory doesn't see stay as they are.
+    for (const [name, entry] of Object.entries(servers)) {
+        if (!(name in view) && !(name in next))
+            next[name] = entry;
+    }
     const tmpPath = `${cachePath}.${process.pid}.tmp`;
     writeFileSync(tmpPath, JSON.stringify({ version: CACHE_VERSION, servers: next }), "utf-8");
     renameSync(tmpPath, cachePath);

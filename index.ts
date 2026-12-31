@@ -20,7 +20,7 @@ import { parseScriptTools } from "./script-tools.ts";
 import { buildScriptToolSavePrompt, checkScriptToolCode, checkScriptToolSave, scriptToolSaveChange, writeScriptToolSave } from "./script-tool-save.ts";
 import { namespaceProxyName } from "./mcp-references.ts";
 import { isServerInActiveFailureBackoff } from "./failure-backoff.ts";
-import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
+import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, setMetadataCacheDirectory, withSessionMetadata, type MetadataCache } from "./metadata-cache.ts";
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
@@ -429,6 +429,8 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
   const earlyConfig = programmaticConfig
     ? resolveConfiguredClaudePluginMcp(cloneMcpConfig(sessionConfig), process.cwd())
     : excludeProjectServersAtLoadTime(loadMcpConfig(earlyConfigPath));
+  // Pi starts its first session in the process directory; session_start sets each session's own.
+  setMetadataCacheDirectory(process.cwd());
   const earlyCache = loadMetadataCache();
   const envRaw = process.env.MCP_DIRECT_TOOLS;
   const envDirectToolOverride = parseEnvDirectToolOverride(envRaw);
@@ -1705,6 +1707,7 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
 
   pi.on("session_start", async (_event, ctx) => {
     sessionCtx = null;
+    setMetadataCacheDirectory(ctx.cwd);
     if (ctx.mode === "tui") releaseSdkWarnings ??= routeSdkWarningsToLog();
     // A host that embeds the adapter with its own config ships it inside another package; its users never installed this one.
     if (options.config === undefined && options.configPath === undefined) {
