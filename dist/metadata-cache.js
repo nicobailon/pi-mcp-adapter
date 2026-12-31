@@ -1,6 +1,6 @@
 // metadata-cache.ts - Persistent MCP metadata cache
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { getAgentPath } from "./agent-dir.js";
 import { createHash } from "node:crypto";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
@@ -30,7 +30,9 @@ export function setMetadataCacheDirectory(directory) {
 export function listingDirectory(definition) {
     if (definition.roots !== false)
         return sessionDirectory;
-    return definition.command && !definition.cwd ? sessionDirectory : undefined;
+    const cwd = resolveConfigPath(definition.cwd);
+    // A relative cwd is resolved against the session directory when the server starts.
+    return definition.command && (!cwd || !isAbsolute(cwd)) ? sessionDirectory : undefined;
 }
 export function loadMetadataCache() {
     const cachePath = getMetadataCachePath();
