@@ -159,12 +159,25 @@ Two calls instead of 26 tools cluttering the context.
 | `/mcp-adapter logout <server>` | Clear stored OAuth credentials for a server and disconnect it |
 | `/mcp-auth` | Open an OAuth server picker in interactive UI sessions |
 | `/mcp-auth <server>` | OAuth setup for a specific server |
+| `/mcp-skill <server> <skill> [request]` | Load a skill from an MCP server into the conversation, after you approve it. See [Skills from MCP servers](#skills-from-mcp-servers) |
 
 If `settings.autoAuth` is `true`, `mcp({ connect: ... })`, `mcp({ tool: ... })`, and direct tool calls automatically run OAuth when needed and retry once.
 
 In interactive sessions, you can also authenticate from `/mcp-adapter` with `ctrl+a` or Enter on a server that needs auth. `/mcp-auth` without a server only opens a picker in the interactive UI. For gateway authorization and manual callback completion, see [Remote/headless authentication](https://github.com/nicobailon/pi-mcp-adapter/blob/main/docs/auth.md#remoteheadless-authentication).
 
 On Pi 0.99 and later, servers you already signed in to with Pi's built-in MCP can reuse that sign-in: the adapter asks once per server, and `/mcp-adapter` offers `ctrl+p` to import them. See [Import a sign-in from Pi's built-in MCP](https://github.com/nicobailon/pi-mcp-adapter/blob/main/docs/auth.md#import-a-sign-in-from-pis-built-in-mcp).
+
+## Skills from MCP servers
+
+Some servers serve [skills](https://modelcontextprotocol.io/extensions/skills/overview) (the `io.modelcontextprotocol/skills` extension). `/mcp-skill <server> <skill> [request]` loads one into the conversation: give the skill's name, or its `SKILL.md` URI for a skill the server doesn't list. Anything after the skill is sent with it as your request.
+
+- Every load asks first. The dialog shows the server, the skill's description, URI and files. A skill's instructions can lead the model to run commands and change files, so load only skills you'd follow yourself. Without an interactive UI, nothing is loaded.
+- After you say yes, the adapter reads `SKILL.md` and checks its size, digest and frontmatter against what the server listed. If they differ, nothing is loaded.
+- The model sees the skill marked as coming from that server, as untrusted input. Its `allowed-tools` field is ignored.
+- Skills with generated (`"dynamic"`) content, and skills over 512 files or 16 MiB, are not loaded.
+- This first step loads a skill by command only. The model can't read a skill's supporting files yet.
+
+Servers that declare skills only over protocol 2026-07-28 need `"protocolVersion": "auto"` on their entry.
 
 ## How It Works
 

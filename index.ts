@@ -74,6 +74,7 @@ const loadProxyModes = createRetryableLoader(() => import("./proxy-modes.ts"));
 const loadDirectExecution = createRetryableLoader(() => import("./direct-tools.ts"));
 const loadCommands = createRetryableLoader(() => import("./commands.ts"));
 const loadInstallParsing = createRetryableLoader(() => import("./mcp-install.ts"));
+const loadSkills = createRetryableLoader(() => import("./mcp-skills.ts"));
 
 const INIT_WAIT_TIMEOUT_MS = 30_000;
 const INIT_FAILURE_MESSAGE_MAX_CHARS = 1_000;
@@ -2393,6 +2394,55 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       if (result.ok) {
         commandOwner?.throwIfInactive();
         await commands.reconnectServer(state, commandCtx, serverName);
+      }
+    },
+  });
+
+  pi.registerCommand("mcp-skill", {
+    description: "Load a skill from an MCP server: /mcp-skill <server> <skill> [request]",
+    // Completes servers, then the skills this session loaded from that server.
+    getArgumentCompletions: (prefix: string) => {
+      const [serverPrefix = "", skillPrefix, ...rest] = prefix.trimStart().split(/\s+/);
+      if (rest.length > 0) return null;
+      const values = skillPrefix === undefined
+        ? Object.entries((state?.config ?? earlyConfig).mcpServers)
+          .filter(([name, definition]) => name.startsWith(serverPrefix) && !isServerDisabled(definition))
+          .map(([name]) => `${name} `)
+        : [...new Set([...(state?.activeSkills?.values() ?? [])]
+          .filter(kept => kept.serverName === serverPrefix && kept.entry.frontmatter.name.startsWith(skillPrefix))
+          .map(kept => `${serverPrefix} ${kept.entry.frontmatter.name} `))];
+      return values.length > 0 ? values.map(value => ({ value, label: value.trim() })) : null;
+    },
+    handler: async (args, ctx) => {
+      const report = (message: string, level: "info" | "error") => {
+        if (ctx.hasUI) ctx.ui.notify(message, level);
+        else console.warn(`MCP: ${message}`);
+      };
+      let guard: RuntimeGuard | undefined;
+      try {
+        const targetState = state ?? await ensureSessionRuntime(ctx as ExtensionContext);
+        if (!targetState) {
+          report("MCP not initialized", "error");
+          return;
+        }
+        guard = captureRuntimeGuard(targetState);
+        const commandCtx = createCommandContext(ctx as ExtensionContext, guard.owner);
+        const [{ loadSkillForCommand }, { lazyConnect }] = await Promise.all([
+          loadForRuntime(loadSkills, guard),
+          loadForRuntime(loadCoreRuntime, guard),
+        ]);
+        const message = await loadSkillForCommand(targetState, args ?? "", {
+          ui: commandCtx.hasUI ? commandCtx.ui : undefined,
+          signal: commandCtx.signal,
+          lazyConnect,
+        });
+        assertRuntimeGuard(guard);
+        if (message === undefined) report("The skill was not loaded.", "info");
+        else pi.sendUserMessage(message, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
+      } catch (error) {
+        // A stopped or replaced session reports nothing into the new one.
+        if ((guard && isRuntimeGuardStale(guard)) || isAbortError(error)) return;
+        report(formatTerminalError(error), "error");
       }
     },
   });
