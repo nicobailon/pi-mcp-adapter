@@ -100,6 +100,7 @@ async function attemptDirectAutoAuth(
       ...(signal ? { signal } : {}),
       runtime: state.oauthRuntime,
       openAuthorizationUrl: state.openBrowser,
+      cwd: state.manager.defaultCwd,
     });
     return { status: "success" };
   } catch (error) {

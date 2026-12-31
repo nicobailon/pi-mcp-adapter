@@ -69,13 +69,16 @@ export interface AuthenticateOptions {
   runtime?: McpOAuthRuntime
   skipIssuerMetadataValidation?: boolean
   definition?: Pick<ServerEntry, "headers" | "oauth">
+  /** The Pi session directory `!command` headers and clientSecret run in. */
+  cwd?: string | undefined
 }
 
 type AuthDiscovery = Pick<AuthOptions, "resourceMetadataUrl" | "scope" | "skipIssuerMetadataValidation">
 
-function pluginAwareOAuthHeaders(definition?: ServerEntry): () => Headers {
+function pluginAwareOAuthHeaders(definition: ServerEntry | undefined, cwd: string | undefined): () => Headers {
   return oauthHeaderResolver(definition?.headers, {
     literal: definition ? isBuiltInAgentPlugin(definition, "headers") : false,
+    ...(cwd !== undefined ? { cwd } : {}),
   })
 }
 
@@ -190,13 +193,14 @@ function generateState(): string {
 
 /**
  * Extract OAuth configuration from a ServerEntry.
+ * `cwd` is the Pi session directory a `!command` clientSecret runs in.
  */
-export function extractOAuthConfig(definition: ServerEntry): McpOAuthConfig {
+export function extractOAuthConfig(definition: ServerEntry, cwd?: string): McpOAuthConfig {
   if (definition.oauth === false) {
     return {}
   }
 
-  const config: McpOAuthConfig = {}
+  const config: McpOAuthConfig = cwd !== undefined ? { commandCwd: cwd } : {}
   if (definition.oauth?.grantType !== undefined) config.grantType = definition.oauth.grantType
   if (definition.oauth?.clientId !== undefined) {
     if (typeof definition.oauth.clientId !== "string") throw new Error("OAuth clientId must be a string")
@@ -509,7 +513,7 @@ export async function startAuth(
   authority()
   const runtime = getRuntime(options)
   const runtimeState = getRuntimeState(runtime)
-  const config = definition ? extractOAuthConfig(definition) : {}
+  const config = definition ? extractOAuthConfig(definition, options.cwd) : {}
   const authStorageOptions = options.authStorageOptions ?? {}
   const signal = combineAbortSignals(runtime.signal, options.signal)
   const generation = runtimeState.generation
@@ -535,7 +539,7 @@ export async function startAuth(
       },
     }, authStorageOptions, runtime.signal, undefined, authority)
     try {
-      const fetchFn = createOAuthFetch(serverUrl, pluginAwareOAuthHeaders(definition), signal)
+      const fetchFn = createOAuthFetch(serverUrl, pluginAwareOAuthHeaders(definition, options.cwd), signal)
       authProvider.setAuthFetch(fetchFn)
       const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config)
       authority()
@@ -629,7 +633,7 @@ export async function startAuth(
 
     throwIfAborted(signal)
 
-    const getHeaders = pluginAwareOAuthHeaders(definition)
+    const getHeaders = pluginAwareOAuthHeaders(definition, options.cwd)
     const fetchFn = createOAuthFetch(serverUrl, getHeaders, signal)
     authProvider.setAuthFetch(fetchFn)
     const discovery = applyOAuthConfig(await probeAuthDiscovery(serverUrl, definition, signal), config)
@@ -1203,8 +1207,8 @@ export async function getValidToken(
     console.log(`MCP Auth: Token expired for ${serverName}, attempting refresh`)
 
     try {
-      const config = options.definition ? extractOAuthConfig(options.definition) : {}
-      const fetchFn = createOAuthFetch(serverUrl, pluginAwareOAuthHeaders(options.definition), signal)
+      const config = options.definition ? extractOAuthConfig(options.definition, options.cwd) : {}
+      const fetchFn = createOAuthFetch(serverUrl, pluginAwareOAuthHeaders(options.definition, options.cwd), signal)
       authority()
       const authProvider = new McpOAuthProvider(serverName, serverUrl, config, {
         onRedirect: async () => {},

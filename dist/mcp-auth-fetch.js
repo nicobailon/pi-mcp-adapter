@@ -1,7 +1,7 @@
 import { combineAbortSignals } from "./runtime-owner.js";
 import { interpolateEnvRecord, resolveCommandSecretsRecord } from "./utils.js";
 export function resolveOAuthHeaders(values, options = {}) {
-    const { commands = true, literal = false } = options;
+    const { commands = true, literal = false, cwd } = options;
     if (literal)
         return new Headers(values);
     const selected = Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => commands || !value.startsWith("!") || value.startsWith("!!")));
@@ -16,7 +16,7 @@ export function resolveOAuthHeaders(values, options = {}) {
     }
     try {
         const resolved = commands
-            ? resolveCommandSecretsRecord(selected, () => "OAuth HTTP header")
+            ? resolveCommandSecretsRecord(selected, () => "OAuth HTTP header", cwd)
             : interpolateEnvRecord(selected);
         if (Object.values(resolved ?? {}).some(value => !value.trim())) {
             throw new Error("empty header");

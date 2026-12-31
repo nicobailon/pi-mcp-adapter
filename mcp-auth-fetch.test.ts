@@ -396,6 +396,21 @@ describe("native SDK OAuth service headers", () => {
     assert.equal(seen.filter(request => request.url.endsWith("/token")).length, 4)
   })
 
+  it("runs a public refresh's header command in the caller's directory", async () => {
+    const directory = mkdtempSync(join(process.cwd(), ".oauth-header-test-"))
+    try {
+      writeFileSync(join(directory, "secret.cjs"), `process.stdout.write(${JSON.stringify(service)})`)
+      const config = definition()
+      config.headers = { "x-service-auth": `!${JSON.stringify(process.execPath)} secret.cjs` }
+      config.oauth = { ...config.oauth as object, clientId: "configured-client" }
+      updateTokens("directory", { accessToken: "expired-token", refreshToken: "refresh-token", expiresAt: Date.now() / 1000 - 3600, issuer: origin }, serverUrl)
+      assert.equal((await getMcpOAuthTokensForUrl("directory", serverUrl, { definition: config, cwd: directory }))?.accessToken, "oauth-token")
+      assert.equal(seen.find(request => request.url.endsWith("/token"))?.headers.get("x-service-auth"), service)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it("uses explicit metadata with headers and preserves SDK Basic authentication/content type", async () => {
     const config = definition()
     config.headers = { ...config.headers, AUTHORIZATION: "service-authorization", "Content-Type": "service/type" }

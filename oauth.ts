@@ -16,6 +16,8 @@ export interface McpOAuthTokenOptions {
   skipIssuerMetadataValidation?: boolean;
   /** Explicit refresh configuration; never loaded from ambient config or stored with tokens. */
   definition?: Pick<ServerEntry, "headers" | "oauth">;
+  /** Session directory for `!command` values in `definition`. Defaults to the process directory. */
+  cwd?: string;
 }
 export type McpOAuthTokenStatus =
   | { status: "present"; tokens: McpOAuthTokens }

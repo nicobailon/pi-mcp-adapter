@@ -22,13 +22,16 @@ export interface AuthenticateOptions {
     runtime?: McpOAuthRuntime;
     skipIssuerMetadataValidation?: boolean;
     definition?: Pick<ServerEntry, "headers" | "oauth">;
+    /** The Pi session directory `!command` headers and clientSecret run in. */
+    cwd?: string | undefined;
 }
 export declare function createOAuthRuntime(signal?: AbortSignal): McpOAuthRuntime;
 export declare function hasPendingAuth(serverName: string, options?: AuthStorageOptions, runtime?: McpOAuthRuntime): boolean;
 /**
  * Extract OAuth configuration from a ServerEntry.
+ * `cwd` is the Pi session directory a `!command` clientSecret runs in.
  */
-export declare function extractOAuthConfig(definition: ServerEntry): McpOAuthConfig;
+export declare function extractOAuthConfig(definition: ServerEntry, cwd?: string): McpOAuthConfig;
 /** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
 export declare function usesManualRedirect(definition: ServerEntry): boolean;
 export declare function explainRegistrationRejection(error: RegistrationRejectedError, serverUrl: string): Error;

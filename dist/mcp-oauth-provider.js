@@ -333,7 +333,7 @@ export class McpOAuthProvider {
             return {
                 client_id: this.config.clientId,
                 client_secret: typeof clientSecret === "object"
-                    ? resolveCommandSecret(clientSecret.expression, `MCP server "${this.serverName}" OAuth clientSecret`)
+                    ? resolveCommandSecret(clientSecret.expression, `MCP server "${this.serverName}" OAuth clientSecret`, this.config.commandCwd)
                     : clientSecret,
                 ...(issuer !== undefined ? { issuer } : {}),
             };
