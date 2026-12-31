@@ -166,6 +166,29 @@ describe("mcp-callback-server", () => {
       }
     })
 
+    it("should not fail a sign-in waiting behind another sign-in whose strict port is taken", async () => {
+      const port = await getFreePort()
+      const blocker = createServer()
+      await new Promise<void>((resolve, reject) => {
+        blocker.once("error", reject)
+        blocker.listen(port, "127.0.0.1", resolve)
+      })
+
+      try {
+        const [strict, waiter] = await Promise.allSettled([
+          ensureCallbackServer({ strictPort: true, port, oauthState: "strict-state", reserveState: true }),
+          ensureCallbackServer({ oauthState: "waiter-state", reserveState: true }),
+        ])
+        assert.match(strict.status === "rejected" ? String(strict.reason) : "ok", /already in use/)
+        assert.strictEqual(waiter.status, "fulfilled")
+        const callbackUrl = `http://127.0.0.1:${getOAuthCallbackPort()}/callback?code=ok&state=`
+        assert.strictEqual((await fetch(`${callbackUrl}strict-state`)).status, 400)
+        assert.strictEqual((await fetch(`${callbackUrl}waiter-state`)).status, 200)
+      } finally {
+        await new Promise<void>((resolve) => blocker.close(() => resolve()))
+      }
+    })
+
     it("should use an OS-assigned port when the configured non-strict port is occupied", async () => {
       const configuredPort = getConfiguredOAuthCallbackPort()
       const blocker = createServer((_req, res) => {

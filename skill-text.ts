@@ -33,6 +33,8 @@ export function skillLines(listing: { skills: ReadonlyArray<SkillRow>; total: nu
   return shown.map(({ uri, name, description }) => `- ${oneLine(name)}${cut || named.get(name)! > 1 ? ` (${oneLine(uri)})` : ""}: ${oneLine(description)}`);
 }
 
-export function loadSkillHint(serverName: string): string {
-  return `Only the user can load a skill: ask them to run /mcp-skill ${serverName} <skill name or URI>.`;
+/** How a skill is loaded: through the mcp tool when the model has it, else by the user's /mcp-skill. */
+export function loadSkillHint(serverName: string, viaTool: boolean): string {
+  if (!viaTool) return `To use one, ask the user to run /mcp-skill ${serverName} <skill name or URI>.`;
+  return `If one fits the task, load it with mcp({ action: "skill", server: ${JSON.stringify(serverName)}, args: { skill: "<name or URI>" } }); the user is asked first.`;
 }

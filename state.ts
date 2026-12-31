@@ -84,6 +84,10 @@ export interface McpExtensionState {
   /** Entries of the MCP skills loaded in this session, keyed by server and SKILL.md URI, oldest first, with the server's
    * config hash at load. Never persisted. */
   activeSkills?: Map<string, { serverName: string; entry: Skill; configHash: string }>;
+  /** Skill versions the user allowed for this session, keyed by server and SKILL.md URI. Replaced on every restore from the branch. */
+  approvedSkills?: Map<string, { configHash: string; manifestHash: string; revoked?: true }>;
+  /** The skills listings whose entries already revoked changed approvals. */
+  checkedSkillListings?: WeakSet<object>;
   /** Servers a skill was loaded from on this session's branch, and the reads of another server's resources the user
    * allowed while one is loaded. Both are rebuilt from the branch, which persists them. */
   skillServers?: Set<string>;
