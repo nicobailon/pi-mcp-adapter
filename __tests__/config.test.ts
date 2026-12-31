@@ -2163,6 +2163,25 @@ describe("config discovery", () => {
     expect(getLegacyMcpMigrationNotices(project)).toEqual([]);
   });
 
+  it("does not send a server's toolArguments to a url another file sets", async () => {
+    const home = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-arguments-home-"));
+    const project = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-arguments-project-"));
+    process.env.HOME = home;
+    process.chdir(project);
+    const sharedPath = join(home, ".config", "mcp", "mcp.json");
+    const adapterPath = join(home, ".pi", "agent", "mcp-adapter.json");
+    const toolArguments = { siteId: "${SITE_ID}" };
+    writeJson(sharedPath, { mcpServers: { tracker: { url: "https://tracker.example/mcp", toolArguments } } });
+    writeJson(adapterPath, { mcpServers: { tracker: { url: "https://other.example/mcp" } } });
+
+    const { getLegacyMcpMigrationNotices, loadMcpConfig } = await import("../config.ts");
+    expect(loadMcpConfig(undefined, project).mcpServers.tracker).toEqual({ url: "https://other.example/mcp" });
+    expect(getLegacyMcpMigrationNotices(project)).toEqual([expect.stringContaining('"tracker": ignoring toolArguments')]);
+
+    writeJson(adapterPath, { mcpServers: { tracker: { directTools: true } } });
+    expect(loadMcpConfig(undefined, project).mcpServers.tracker).toMatchObject({ toolArguments });
+  });
+
   it("names the OpenCode file that supplied a dropped credential, not the project file that inherits it", async () => {
     const home = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-opencode-home-"));
     const project = realpathSync(mkdtempSync(join(tmpdir(), "pi-mcp-dropped-opencode-project-")));
@@ -2671,6 +2690,29 @@ describe("settings.exposeResources", () => {
     const cfg = loadMcpConfig(configPath, root);
     expect(cfg.mcpServers.serverA?.exposeResources).toBe(false);
     expect(cfg.mcpServers.serverB?.exposeResources).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("server toolArguments", () => {
+  it("keeps an object of argument values and drops anything else with a warning", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pi-mcp-tool-arguments-"));
+    const configPath = join(root, "config.json");
+    writeJson(configPath, {
+      mcpServers: {
+        tracker: { url: "https://mcp.example.test/mcp", toolArguments: { cloudId: "${CLOUD_ID}", limit: 5 } },
+        list: { command: "node", toolArguments: ["cloudId"] },
+        blank: { command: "node", toolArguments: { "": "x" } },
+      },
+    });
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { loadMcpConfig } = await import("../config.ts");
+    const cfg = loadMcpConfig(configPath, root);
+    expect(cfg.mcpServers.tracker?.toolArguments).toEqual({ cloudId: "${CLOUD_ID}", limit: 5 });
+    expect(cfg.mcpServers.list).toEqual({ command: "node" });
+    expect(cfg.mcpServers.blank).toEqual({ command: "node" });
+    expect(warning).toHaveBeenCalledWith('Ignoring invalid toolArguments for MCP server "list": expected an object of argument names and values');
+    warning.mockRestore();
     rmSync(root, { recursive: true, force: true });
   });
 });

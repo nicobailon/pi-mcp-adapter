@@ -28,6 +28,7 @@ import { callToolPausingForElicitation } from "./elicitation-handler.ts";
 import { callToolAnsweringExecutorPauses } from "./executor-pauses.ts";
 import { extractUiToolVisibility, isUiToolCallableByApp } from "./ui-tool-visibility.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
+import { bindToolArguments, hideBoundArguments, withBoundArguments } from "./tool-arguments.ts";
 import {
   createUiModelContextUpdate,
   extractUiPromptText,
@@ -456,9 +457,15 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
           sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           return;
         }
+        const definition = options.config?.mcpServers[options.serverName] ?? options.state?.config.mcpServers[options.serverName];
+        const binding = bindToolArguments(options.serverName, definition?.toolArguments, toolDefinitions, callParams.name);
+        if (!binding.ok) {
+          sendJson(res, 400, { ok: false, error: binding.message });
+          return;
+        }
         const callArgs = {
           name: callParams.name,
-          arguments: normalizedArguments,
+          arguments: withBoundArguments(normalizedArguments, binding.bound),
         };
         let uiResourceUri: string | undefined;
         try {
@@ -471,13 +478,13 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
           name: callParams.name,
           originalName: callParams.name,
           description: toolDefinition?.description ?? "",
-          ...(toolDefinition?.inputSchema !== undefined ? { inputSchema: toolDefinition.inputSchema } : {}),
+          // The model-facing schema, so an approval granted on another path covers this call.
+          ...(toolDefinition?.inputSchema !== undefined ? { inputSchema: hideBoundArguments(toolDefinition.inputSchema, definition?.toolArguments) } : {}),
           ...(uiResourceUri !== undefined ? { uiResourceUri } : {}),
           ...(uiVisibility !== undefined ? { uiVisibility } : {}),
           ...(annotations !== undefined ? { annotations } : {}),
         };
         const approvalMetadata = new Map(options.state?.toolMetadata);
-        const definition = options.config?.mcpServers[options.serverName] ?? options.state?.config.mcpServers[options.serverName];
         approvalMetadata.set(options.serverName, [
           ...connection.tools.map(tool => ({
             name: tool.name,

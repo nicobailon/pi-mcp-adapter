@@ -19,6 +19,7 @@ import { formatAuthRequiredMessage, formatMcpStatus, normalizeToolArguments, res
 import { authenticate, completeAuthFromInput, getAuthStatus, startAuth } from "./mcp-auth-flow.ts";
 import { SessionRecoveryAuthRequiredError, withSessionRecovery } from "./session-recovery.ts";
 import { callToolOn, type StartedTask } from "./mcp-tasks.ts";
+import { bindToolArguments, withBoundArguments } from "./tool-arguments.ts";
 import { backgroundTaskHandle } from "./task-jobs.ts";
 import { callToolAnsweringExecutorPauses, isExecutorConnection } from "./executor-pauses.ts";
 import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText, unwrapExecutorCallResult } from "./executor-app-tools.ts";
@@ -1861,6 +1862,15 @@ export async function executeCall(
   }
 
   const normalizedArgs = toolMeta.resourceUri ? args ?? {} : normalizeToolArguments(args);
+  const toolArguments = toolMeta.resourceUri ? undefined : state.config.mcpServers[serverName]?.toolArguments;
+  const binding = bindToolArguments(serverName, toolArguments, connection.tools, toolMeta.originalName);
+  if (!binding.ok) {
+    return {
+      content: [{ type: "text" as const, text: binding.message }],
+      details: { mode: "call", error: "call_failed", ...callIdentity, message: binding.message },
+    };
+  }
+  const sentArgs = withBoundArguments(normalizedArgs, binding.bound);
   const validationError = toolMeta.resourceUri ? null : proxyArgumentValidationError(toolMeta.inputSchema, normalizedArgs);
   if (validationError) {
     const schemaText = `\n\nExpected parameters:\n${formatSchema(toolMeta.inputSchema)}`;
@@ -1882,6 +1892,7 @@ export async function executeCall(
     state.manager.incrementInFlight(serverName);
     let handedOff: ProxyToolResult | undefined;
     try {
+      // The nested leg binds the values itself, so they stay out of the nested call's recorded arguments.
       handedOff = await handOff({ serverName, toolMeta, args: normalizedArgs, callIdentity });
     } finally {
       state.manager.decrementInFlight(serverName);
@@ -1941,7 +1952,7 @@ export async function executeCall(
       state,
       serverName,
       toolMeta,
-      normalizedArgs,
+      sentArgs,
       ownedSignal,
       origin ?? (toolMeta.resourceUri ? "resource" : "proxy"),
     );
@@ -1986,7 +1997,7 @@ export async function executeCall(
       ? await maybeStartUiSession(state, {
           serverName,
           toolName: toolMeta.originalName,
-          toolArgs: normalizedArgs,
+          toolArgs: sentArgs,
           uiResourceUri,
           ...(toolMeta.uiStreamMode !== undefined ? { streamMode: toolMeta.uiStreamMode } : {}),
           ...(signal ? { signal } : {}),
@@ -1997,8 +2008,8 @@ export async function executeCall(
     const requestMeta = withToolCallIdMeta(uiSession?.requestMeta, toolCallId);
     const recordOutput = observedOutputRecorder(state, serverName, toolMeta.originalName);
     const callParams = toolMeta.executorPath !== undefined
-      ? executorCallParams(toolMeta.executorPath, normalizedArgs)
-      : { name: toolMeta.originalName, arguments: normalizedArgs };
+      ? executorCallParams(toolMeta.executorPath, sentArgs)
+      : { name: toolMeta.originalName, arguments: sentArgs };
     // A delivered task result names its call in details.task instead of the call identity.
     const renderResult = async (
       result: Record<string, unknown>,

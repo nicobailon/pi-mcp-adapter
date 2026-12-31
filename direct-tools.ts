@@ -22,6 +22,7 @@ import { executorCallParams, executorUnknownToolMatches, executorUnknownToolText
 import { observedOutputRecorder } from "./output-shape.ts";
 import { approvalBlockedResult, ensureToolCallApproved, type ToolCallApprovalResult } from "./tool-approval.ts";
 import { getInputRequiredNeedsUiDetails } from "./errors.ts";
+import { bindToolArguments, withBoundArguments } from "./tool-arguments.ts";
 
 type ClientCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
 type ClientReadResourceResult = Awaited<ReturnType<Client["readResource"]>>;
@@ -207,7 +208,15 @@ export function createDirectToolExecutor(
       };
     }
 
-    const normalizedParams = spec.resourceUri ? params : normalizeToolArguments(params);
+    // The spec comes from the cached schema; the server may list the tool differently now.
+    const binding = bindToolArguments(spec.serverName, spec.resourceUri ? undefined : definition?.toolArguments, connection.tools, spec.originalName);
+    if (!binding.ok) {
+      return {
+        content: [{ type: "text" as const, text: binding.message }],
+        details: { error: "call_failed", server: spec.serverName, message: binding.message },
+      };
+    }
+    const normalizedParams = withBoundArguments(spec.resourceUri ? params : normalizeToolArguments(params), binding.bound);
     // The spec is fixed at registration; approval must see the hints the server advertises now.
     const annotations = spec.resourceUri
       ? undefined

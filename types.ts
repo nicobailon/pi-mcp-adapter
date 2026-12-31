@@ -491,6 +491,11 @@ export interface ServerEntry {
    * describe output, or the metadata cache.
    */
   searchKeywords?: Record<string, string[]>;
+  /**
+   * Argument values sent on every call to this server's tools whose simple input schema declares
+   * them, keyed by argument name. The model doesn't see those properties. String values support `${VAR}`.
+   */
+  toolArguments?: Record<string, unknown>;
   // Require interactive approval before calling matching MCP tools/resources.
   approveTools?: boolean | "destructive" | string[];
   /** Set to false to tell this server the host has no MCP App UI; its tools run and return results inline. */

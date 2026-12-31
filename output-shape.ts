@@ -1,5 +1,5 @@
 import { logger } from "./logger.ts";
-import { outputShapeKey, saveObservedOutput } from "./metadata-cache.ts";
+import { cachedOutputShapeKey, outputShapeKey, saveObservedOutput } from "./metadata-cache.ts";
 import type { McpExtensionState } from "./state.ts";
 import { formatPropertyName } from "./ts-shape.ts";
 import type { ServerCacheEntry, ServerDefinition, ToolMetadata } from "./types.ts";
@@ -103,7 +103,7 @@ export function seedObservedOutputs(state: McpExtensionState, serverName: string
   for (const [toolName, value] of Object.entries(saved)) {
     const cachedTool = Array.isArray(entry.tools) ? entry.tools.find(tool => tool?.name === toolName) : undefined;
     if (!cachedTool || typeof value !== "object" || value === null) continue;
-    const toolKey = outputShapeKey(cachedTool);
+    const toolKey = cachedOutputShapeKey(cachedTool, definition);
     if (byTool.get(toolName)?.toolKey === toolKey) continue;
     const { source, shape } = value as { source?: unknown; shape?: unknown };
     if (source !== "structuredContent" && source !== "jsonText") continue;

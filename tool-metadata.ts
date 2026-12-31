@@ -6,6 +6,7 @@ import { resourceNameToToolName } from "./resource-tools.ts";
 import { extractToolAnnotations, extractToolUiStreamMode } from "./utils.ts";
 import { extractUiToolVisibility, isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
 import { loadMetadataCache, type MetadataCache } from "./metadata-cache.ts";
+import { hideBoundArguments } from "./tool-arguments.ts";
 
 export function buildToolMetadata(
   tools: McpTool[],
@@ -102,7 +103,7 @@ export function buildToolMetadata(
       name,
       originalName: tool.name,
       description: tool.description ?? "",
-      ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+      ...(tool.inputSchema !== undefined ? { inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) } : {}),
       ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
       ...(uiResourceUri !== undefined ? { uiResourceUri } : {}),
       ...(uiVisibility !== undefined ? { uiVisibility } : {}),

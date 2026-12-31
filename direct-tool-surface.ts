@@ -7,6 +7,7 @@ export { getMissingConfiguredDirectToolServers } from "./metadata-cache.ts";
 import { isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
 import { isExtractionConfigured } from "./extraction-settings.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
+import { hideBoundArguments } from "./tool-arguments.ts";
 
 const BUILTIN_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "mcp"]);
 export const DIRECT_TOOLS_ADVISORY_THRESHOLD = 75;
@@ -132,7 +133,7 @@ export function resolveServerToolSpecs(
       originalName: tool.name,
       prefixedName: formatToolName(tool.name, serverName, prefix),
       description: tool.description ?? "",
-      ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+      ...(tool.inputSchema !== undefined ? { inputSchema: hideBoundArguments(tool.inputSchema, definition.toolArguments) } : {}),
       ...(tool.uiResourceUri !== undefined ? { uiResourceUri: tool.uiResourceUri } : {}),
       ...(tool.uiStreamMode !== undefined ? { uiStreamMode: tool.uiStreamMode } : {}),
     });

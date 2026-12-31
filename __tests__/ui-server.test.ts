@@ -773,6 +773,23 @@ describe("UiServer", () => {
       }, { ...requestOptions, onprogress: expect.any(Function), resetTimeoutOnProgress: true });
     });
 
+    it("sends the server's bound tool arguments over the app's", async () => {
+      const callTool = vi.fn().mockResolvedValue({ content: [] });
+      const schema = { type: "object", properties: { cloudId: { type: "string" }, key: { type: "string" } }, required: ["cloudId"] };
+      const manager = createMockManager({
+        getConnection: vi.fn().mockReturnValue({ status: "connected", client: { callTool }, tools: [{ name: "some_tool", inputSchema: schema }] }),
+      });
+      const config = { mcpServers: { "test-server": { command: "node", toolArguments: { cloudId: "cloud-1" } } } };
+      handle = await startUiServer(createServerOptions({ manager, config }));
+
+      await request(`http://localhost:${handle.port}/proxy/tools/call`, {
+        method: "POST",
+        body: { token: handle.sessionToken, params: { name: "some_tool", arguments: { key: "a", cloudId: "app" } } },
+      });
+
+      expect(callTool.mock.calls[0]![0]).toEqual({ name: "some_tool", arguments: { key: "a", cloudId: "cloud-1" } });
+    });
+
     it("routes headless tool calls through the task session", async () => {
       const result = { content: [{ type: "text", text: "task result" }] };
       const taskCallTool = vi.fn().mockResolvedValue({

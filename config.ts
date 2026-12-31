@@ -1116,7 +1116,8 @@ function mergeConfigs(base: McpConfig, next: McpConfig): McpConfig {
 // otherwise the original endpoint's credentials would be shipped to the new
 // url. See the SECURITY note in mergeServerMaps.
 const URL_BOUND_AUTH_FIELDS = ["headers", "bearerToken", "bearerTokenEnv", "bearerTokenStore", "requestHeadersCommand", "caFile"] as const;
-const CREDENTIAL_FIELDS = [...URL_BOUND_AUTH_FIELDS, "auth", "oauth"] as const;
+// `toolArguments` values can come from environment variables, so they follow the same rule.
+const CREDENTIAL_FIELDS = [...URL_BOUND_AUTH_FIELDS, "auth", "oauth", "toolArguments"] as const;
 
 /** The credential fields of `existing` that mergeServerMaps drops for `definition`'s different url. */
 function droppedUrlBoundAuth(existing: ServerEntry, definition: ServerEntry): (typeof CREDENTIAL_FIELDS)[number][] {
@@ -1613,13 +1614,19 @@ function toServerEntries(servers: unknown): Record<string, ServerEntry> {
         continue;
       }
     }
+    let server = entry;
     if (entry.description !== undefined && typeof entry.description !== "string") {
       console.warn(`Ignoring invalid description for MCP server "${name}": expected a string`);
-      const { description: _description, ...rest } = entry;
-      entries[name] = rest;
-      continue;
+      const { description: _description, ...rest } = server;
+      server = rest;
     }
-    entries[name] = entry;
+    const toolArguments: unknown = entry.toolArguments;
+    if (toolArguments !== undefined && (!isRecord(toolArguments) || Object.hasOwn(toolArguments, ""))) {
+      console.warn(`Ignoring invalid toolArguments for MCP server "${name}": expected an object of argument names and values`);
+      const { toolArguments: _toolArguments, ...rest } = server;
+      server = rest;
+    }
+    entries[name] = server;
   }
   return entries;
 }
