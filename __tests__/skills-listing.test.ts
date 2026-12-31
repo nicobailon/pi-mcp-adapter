@@ -201,6 +201,8 @@ describe("skills listed at connect", () => {
     expect(text).toContain('Skills: 1006.');
     expect(text).toContain('[50 of 1006 skills shown. mcp({ action: "skill", server: "many" }) lists them all.]');
     // A name can be shared with a skill that was cut, so it isn't offered as unique.
+    expect(text).toContain("\n- guide (skill://guide/SKILL.md): Supporting files of each kind\n");
+    expect(await mcp(first, { search: "guide", server: "many" })).toContain("\n- guide (skill://guide/SKILL.md): Supporting files of each kind\n");
     expect(complete(first, "many guide")).toEqual([{ value: "many skill://guide/SKILL.md ", label: "guide", description: "skill://guide/SKILL.md" }]);
   });
 });

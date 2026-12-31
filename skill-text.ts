@@ -20,11 +20,17 @@ export function tagged(tag: "mcp-skill" | "mcp-skill-file" | "mcp-skills", conte
   return `${content.replace(/<\s*\/\s*mcp-skill/gi, "<\\/mcp-skill")}\n</${tag}>`;
 }
 
-/** One line per skill. A name two skills of `listing` share is shown with each URI, the only thing that tells them apart. */
-export function skillLines(skills: ReadonlyArray<{ uri: string; name: string; description: string }>, listing = skills): string[] {
+type SkillRow = { uri: string; name: string; description: string };
+
+/**
+ * One line per skill of `shown`. A name isn't enough to load a skill when two skills of the listing share it, or when the
+ * listing holds fewer skills than the server's `total` and another one may, so those lines show the URI too.
+ */
+export function skillLines(listing: { skills: ReadonlyArray<SkillRow>; total: number }, shown = listing.skills): string[] {
   const named = new Map<string, number>();
-  for (const { name } of listing) named.set(name, (named.get(name) ?? 0) + 1);
-  return skills.map(({ uri, name, description }) => `- ${oneLine(name)}${named.get(name)! > 1 ? ` (${oneLine(uri)})` : ""}: ${oneLine(description)}`);
+  for (const { name } of listing.skills) named.set(name, (named.get(name) ?? 0) + 1);
+  const cut = listing.skills.length < listing.total;
+  return shown.map(({ uri, name, description }) => `- ${oneLine(name)}${cut || named.get(name)! > 1 ? ` (${oneLine(uri)})` : ""}: ${oneLine(description)}`);
 }
 
 export function loadSkillHint(serverName: string): string {
