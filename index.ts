@@ -249,10 +249,10 @@ function optionalNumber(options: { minimum?: number; description: string }): TSc
 }
 
 // The `mcp` actions the gateway handles, as the schema describes them and an unknown action's error lists them.
-function gatewayActionList(allowScriptToolSave: boolean): string {
-  return allowScriptToolSave
-    ? "'install', 'ui-messages', 'auth-start', 'auth-complete', or 'save-script'"
-    : "'install', 'ui-messages', 'auth-start', or 'auth-complete'";
+// Only the error names 'skill', so skills add nothing to the tool definition the model sees on every turn.
+function gatewayActionList(allowScriptToolSave: boolean, withSkill = false): string {
+  const actions = ["'install'", "'ui-messages'", "'auth-start'", "'auth-complete'", ...(allowScriptToolSave ? ["'save-script'"] : []), ...(withSkill ? ["'skill'"] : [])];
+  return `${actions.slice(0, -1).join(", ")}, or ${actions.at(-1)}`;
 }
 
 function parseEnvDirectToolOverride(raw: string | undefined): string[] | undefined {
@@ -3007,9 +3007,18 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
             ? proxyModes.executeAuthComplete(proxyState, params.server, input, signal)
             : proxyModes.executeAuthComplete(proxyState, params.server, input);
         }
+        if (params.action === "skill") {
+          const [{ executeSkillAction }, { lazyConnect }] = await Promise.all([
+            loadForRuntime(loadSkills, proxyGuard),
+            loadForRuntime(loadCoreRuntime, proxyGuard),
+          ]);
+          const result = await executeSkillAction(proxyState, params.server, parsedArgs, { signal, lazyConnect });
+          assertRuntimeGuard(proxyGuard);
+          return result;
+        }
         // Any other action would otherwise fall through to a lower-priority mode and look like success.
         if (params.action !== undefined) {
-          const actions = gatewayActionList(proxyState.config.settings?.allowScriptToolSave !== false);
+          const actions = gatewayActionList(proxyState.config.settings?.allowScriptToolSave !== false, true);
           return {
             content: [{ type: "text" as const, text: `Unknown action ${JSON.stringify(params.action)}. Valid actions: ${actions}.` }],
             details: { mode: "action", error: "unknown_action", action: params.action },

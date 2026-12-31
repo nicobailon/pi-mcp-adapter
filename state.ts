@@ -81,8 +81,9 @@ export interface McpExtensionState {
   failureMessages: Map<string, string>;
   /** Session-only approvals keyed by server, tool definition, and arguments. */
   approvedToolCalls: Map<string, true>;
-  /** Entries of the MCP skills loaded in this session, keyed by server and SKILL.md URI, oldest first. Never persisted. */
-  activeSkills?: Map<string, { serverName: string; entry: Skill }>;
+  /** Entries of the MCP skills loaded in this session, keyed by server and SKILL.md URI, oldest first, with the server's
+   * config hash at load. Never persisted. */
+  activeSkills?: Map<string, { serverName: string; entry: Skill; configHash: string }>;
   /** Session-only output shapes learned from successful calls to tools without an outputSchema, by tool name.
    * Keyed by the server's config entry so a replaced or reconfigured server starts over. Never persisted. */
   observedOutputs?: WeakMap<ServerDefinition, Map<string, ObservedOutput>>;

@@ -28,7 +28,10 @@ Give the skill's name, or the URI of its `SKILL.md` for a skill the server doesn
 - After you say yes, the adapter reads `SKILL.md` and checks it against what the server listed. If it differs, nothing is loaded.
 - The model sees the skill marked as untrusted input from that server. Tool permissions the skill asks for are not granted.
 - Skills whose content the server generates on request, and skills over 512 files or 16 MiB, are not loaded.
-- The adapter doesn't read a skill's supporting files yet.
+- `mcp({ action: "skill", server })` lists a server's skills, so the model can ask you to load one. Two skills with the same name are shown with their URIs. Listing reads no skill files.
+- A loaded skill names its other files and how the model reads one: `mcp({ action: "skill", server, args: { skill, file } })`. Only files of a skill you loaded in this session are read, and only from that skill's server. Each file is checked against what the server listed when you loaded the skill; if it differs, or the server's config changed since, nothing is read and the model is told to ask you to load the skill again.
+- A file reaches the model marked as untrusted content from that server, and a `SKILL.md` among them does not load another skill. Long files are cut at the output limits, with the call that continues at a given line (`offset`); nothing is written to disk. Images within the limit are shown; other binary files are named only.
+- The model can't load a skill itself; it asks you to run `/mcp-skill`.
 
 A server that offers skills only over protocol 2026-07-28 needs `"protocolVersion": "auto"` on its entry.
 
