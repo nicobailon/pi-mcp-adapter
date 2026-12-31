@@ -11,6 +11,7 @@ import readline from "node:readline";
 // and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
 // "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve.
+// "edit" lists one more file in code-review while a file named SKILLS_LOG plus ".v2" exists.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -61,6 +62,9 @@ if (mode === "hostile") {
 if (mode === "by-dir") addSkill(basename(process.cwd()), { name: basename(process.cwd()), description: "This directory's skill" }, "Here.\n");
 if (mode === "many") for (let index = 0; index < 1000; index++) addSkill(`many-${index}`, { name: `many-${index}`, description: "Many" }, "Many.\n");
 let listings = 0;
+const entryOf = ({ entry }) => mode === "edit" && entry.uri === "skill://code-review/SKILL.md" && existsSync(`${process.env.SKILLS_LOG}.v2`)
+  ? { ...entry, resources: [...entry.resources, { uri: "skill://code-review/added.md", digest: digest("added"), size: 5 }] }
+  : entry;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const invalid = (id, message) => send({ id, error: { code: -32602, message } });
@@ -89,11 +93,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       if (mode === "grow") addSkill(`listed-${++listings}`, { name: `listed-${listings}`, description: "Grows" }, "Grows.\n");
       if (mode === "late") setTimeout(() => { lateTool = true; send({ method: "notifications/tools/list_changed" }); }, 500);
       return send({ id, result: {
-        skills: skills.filter(({ listed }) => listed).map(({ entry }) => entry),
+        skills: skills.filter(({ listed }) => listed).map(entryOf),
         ...(mode === "private" ? { cacheScope: "private" } : mode === "ttl" ? { ttlMs: 1 } : mode === "late" ? { ttlMs: 60_000 } : {}),
       } });
     case "skills/get":
-      return skill ? send({ id, result: { skill: skill.entry } }) : invalid(id, `No skill is served at ${params?.uri}`);
+      return skill ? send({ id, result: { skill: entryOf(skill) } }) : invalid(id, `No skill is served at ${params?.uri}`);
     case "resources/read": {
       const text = files.get(params.uri);
       if (text === undefined || params.uri.endsWith("/gone.md")) return invalid(id, `Unknown resource ${params.uri}${text ? FORGED : ""}`);

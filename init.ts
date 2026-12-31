@@ -49,6 +49,7 @@ import { FAILURE_BACKOFF_MS, getFailureAgeSeconds } from "./failure-backoff.ts";
 import {
   createSessionApprovalWriter,
   restoreSessionApprovalState,
+  revokeChangedSkillApprovals,
 } from "./session-approvals.ts";
 import { seedObservedOutputs } from "./output-shape.ts";
 import { BackgroundTaskRegistry, type HandedOffTask, type RenderedTaskResult } from "./task-jobs.ts";
@@ -800,6 +801,11 @@ function captureMetadata(
   const skills = connection.skillDiscoveryFailed
     ? sessionFallback ? sessionFallback.skills : existingEntry && isServerCacheValid(existingEntry, definition) ? existingEntry.skills : undefined
     : connection.skills && serializeSkills(connection.skills, connection.skillListHints);
+  // Each listing revokes the allowances of skills whose files it lists differently, once: later captures reuse it.
+  if (connection.skills && !connection.skillDiscoveryFailed && !(state.checkedSkillListings ??= new WeakSet()).has(connection.skills)) {
+    state.checkedSkillListings.add(connection.skills);
+    revokeChangedSkillApprovals(state, serverName, connection.skills);
+  }
   const listedIn = listingDirectory(definition, state.cwd);
   const entry: ServerCacheEntry = {
     configHash,

@@ -122,6 +122,29 @@ describe("session approval persistence", () => {
     expect(appendEntry).not.toHaveBeenCalled();
   });
 
+  it("restores only exact skill records, and a revoke after the allow it revokes", () => {
+    const state = createState();
+    const hash = "a".repeat(64);
+    const skill = { version: 1, kind: "skill", decision: "allow_for_session", serverName: "demo", configHash: hash, skillUri: "skill://a/SKILL.md", manifestHash: hash };
+    const { configHash: _configHash, ...missing } = skill;
+    restoreSessionApprovalState(state, [
+      custom(skill),
+      custom({ ...skill, skillUri: "skill://b/SKILL.md" }),
+      custom({ ...skill, skillUri: "skill://b/SKILL.md", decision: "revoke" }),
+      custom({ ...skill, skillUri: "skill://c/SKILL.md", files: [] }),
+      custom({ ...missing, skillUri: "skill://d/SKILL.md" }),
+      custom({ ...skill, skillUri: "skill://e/SKILL.md", decision: "allow" }),
+      custom({ ...skill, skillUri: "skill://f/SKILL.md", manifestHash: `sha256:${hash}` }),
+      custom({ ...skill, skillUri: "" }),
+    ]);
+
+    expect(state.approvedSkills).toEqual(new Map([
+      ["demo\0skill://a/SKILL.md", { configHash: hash, manifestHash: hash }],
+      ["demo\0skill://b/SKILL.md", { configHash: hash, manifestHash: hash, revoked: true }],
+    ]));
+    expect(state.approvedToolCalls.size).toBe(0);
+  });
+
   it("replays only the selected session branch", () => {
     const manager = SessionManager.inMemory("/tmp/pi-mcp-adapter-approvals");
     const first = getToolApprovalIdentity("demo", tool, { query: "ancestor" });

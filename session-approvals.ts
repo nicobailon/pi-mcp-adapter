@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import type { Skill } from "@modelcontextprotocol/client/ext/skills";
 import type { McpExtensionState } from "./state.ts";
 import type { ToolMetadata } from "./types.ts";
 import { logger } from "./logger.ts";
+import { computeServerHash } from "./metadata-cache.ts";
 import { stableStringify } from "./utils.ts";
 
 export const MCP_APPROVAL_CUSTOM_TYPE = "mcp-approval-v1";
@@ -21,6 +23,16 @@ export type SessionApprovalEntry =
       kind: "iframe";
       decision: "allow" | "deny";
       serverName: string;
+    }
+  | {
+      version: 1;
+      kind: "skill";
+      // "revoke" records that a later entry of the skill listed other files, so this approval no longer holds.
+      decision: "allow_for_session" | "revoke";
+      serverName: string;
+      configHash: string;
+      skillUri: string;
+      manifestHash: string;
     };
 
 export type SessionApprovalWriter = (record: SessionApprovalEntry) => void;
@@ -35,6 +47,7 @@ const TOOL_APPROVAL_KEYS = [
   "argsHash",
 ] as const;
 const IFRAME_APPROVAL_KEYS = ["version", "kind", "decision", "serverName"] as const;
+const SKILL_APPROVAL_KEYS = ["version", "kind", "decision", "serverName", "configHash", "skillUri", "manifestHash"] as const;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export function computeToolArgumentsHash(args: unknown): string {
@@ -106,6 +119,14 @@ function isSessionApprovalEntry(value: unknown): value is SessionApprovalEntry {
   if (value.kind === "iframe") {
     return hasExactKeys(value, IFRAME_APPROVAL_KEYS)
       && (value.decision === "allow" || value.decision === "deny");
+  }
+
+  if (value.kind === "skill") {
+    return hasExactKeys(value, SKILL_APPROVAL_KEYS)
+      && (value.decision === "allow_for_session" || value.decision === "revoke")
+      && isSha256(value.configHash)
+      && isNonEmptyString(value.skillUri)
+      && isSha256(value.manifestHash);
   }
 
   return false;
@@ -181,6 +202,7 @@ export function restoreSessionApprovalState(
   // server-wide authority after navigation, resume, or session replacement.
   state.approvedServers = new Map();
   state.consentManager.clear();
+  state.approvedSkills = new Map();
 
   for (const entry of branchEntries) {
     if (!isApprovalCustomEntry(entry)) continue;
@@ -195,7 +217,56 @@ export function restoreSessionApprovalState(
       ), true);
       continue;
     }
+    if (entry.data.kind === "skill") {
+      const { serverName, skillUri, configHash, manifestHash, decision } = entry.data;
+      state.approvedSkills.set(`${serverName}\0${skillUri}`, { configHash, manifestHash, ...(decision === "revoke" ? { revoked: true as const } : {}) });
+      continue;
+    }
 
     state.consentManager.restoreDecision(entry.data.serverName, entry.data.decision === "allow");
+  }
+}
+
+/** Binds an approval to the skill's SKILL.md URI and every file's URI and digest. A "dynamic" skill has no such set. */
+function skillManifestHash(entry: Pick<Skill, "uri" | "resources">): string | undefined {
+  if (entry.resources === "dynamic") return undefined;
+  const files = entry.resources.map(file => [file.uri, file.digest]).sort();
+  return createHash("sha256").update(stableStringify({ uri: entry.uri, files })).digest("hex");
+}
+
+/**
+ * "allowed" when the user allowed this version of the skill, from this server config, for the session; "changed" when they
+ * allowed another version or the allowance was revoked since.
+ */
+export function skillApproval(state: McpExtensionState, serverName: string, entry: Skill): "allowed" | "changed" | undefined {
+  const record = state.approvedSkills?.get(`${serverName}\0${entry.uri}`);
+  const definition = state.config.mcpServers[serverName];
+  if (!record || !definition) return undefined;
+  if (record.revoked || record.manifestHash !== skillManifestHash(entry)) return "changed";
+  return record.configHash === computeServerHash(definition) ? "allowed" : undefined;
+}
+
+export function rememberSkillApproval(state: McpExtensionState, serverName: string, entry: Skill): void {
+  const configHash = computeServerHash(state.config.mcpServers[serverName]!);
+  const manifestHash = skillManifestHash(entry)!;
+  (state.approvedSkills ??= new Map()).set(`${serverName}\0${entry.uri}`, { configHash, manifestHash });
+  persistSkillRecord(state, { version: 1, kind: "skill", decision: "allow_for_session", serverName, configHash, skillUri: entry.uri, manifestHash });
+}
+
+/** A fresh entry, from a listing or a get, that lists other files than the allowed version revokes it for good. */
+export function revokeChangedSkillApprovals(state: McpExtensionState, serverName: string, entries: ReadonlyArray<Pick<Skill, "uri" | "resources">>): void {
+  for (const entry of entries) {
+    const record = state.approvedSkills?.get(`${serverName}\0${entry.uri}`);
+    if (!record || record.revoked || record.manifestHash === skillManifestHash(entry)) continue;
+    state.approvedSkills!.set(`${serverName}\0${entry.uri}`, { ...record, revoked: true });
+    persistSkillRecord(state, { version: 1, kind: "skill", decision: "revoke", serverName, configHash: record.configHash, skillUri: entry.uri, manifestHash: record.manifestHash });
+  }
+}
+
+function persistSkillRecord(state: McpExtensionState, record: SessionApprovalEntry): void {
+  try {
+    state.persistSessionApproval?.(record);
+  } catch (error) {
+    logger.debug(`MCP: session approval persistence callback failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
