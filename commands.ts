@@ -575,8 +575,6 @@ function validateBearerTokenStoreServer(
   if (definition.auth !== "bearer" || definition.bearerTokenStore !== true) {
     return { ok: false, message: `Server "${safeName}" is not configured for bearerTokenStore.`, type: "error" };
   }
-  // resolveServerUrl embeds the interpolated URL in its exceptions; redact it
-  // because the URL can carry userinfo or interpolated secrets.
   let serverUrl: string | undefined;
   try {
     serverUrl = resolveServerUrl(definition);
