@@ -430,7 +430,7 @@ describe("the model loads a skill", () => {
 
     writeFileSync(flag, "");
     await load(other, "edited");
-    const reread = await mcp(other, { action: "skill", server: "edited", args: { skill: "code-review", file: "references/checklist.md" } });
+    const reread = await mcp(other, { action: "skill", server: "edited", args: { skill: "skill://code-review/SKILL.md", file: "references/checklist.md" } });
     rmSync(flag);
     expect(select.mock.calls[2]![0]).toContain("\nThis skill changed since you allowed it earlier in this session.\n");
     // The changed listing spells the URI's scheme differently; it is still one loaded skill.

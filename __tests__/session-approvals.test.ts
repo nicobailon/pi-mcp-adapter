@@ -15,7 +15,9 @@ import {
   rememberToolApproval,
   restoreSessionApprovalState,
   rememberSkillRead,
+  rememberSkillApproval,
   rememberSkillServer,
+  skillApproval,
   skillReadsToAllow,
   type SessionApprovalEntry,
 } from "../session-approvals.ts";
@@ -123,6 +125,14 @@ describe("session approval persistence", () => {
     expect(() => state.consentManager.ensureApproved("denied")).not.toThrow();
     expect(() => state.consentManager.ensureApproved("stale-server")).toThrow(/approval required/);
     expect(appendEntry).not.toHaveBeenCalled();
+  });
+
+  it("keeps a skill's approval when the server only spells its URIs differently", () => {
+    const state = { ...createState(), config: { mcpServers: { demo: { command: "demo" } } } } as McpExtensionState;
+    const skill = (scheme: string, digest: string) => ({ uri: `${scheme}://a/SKILL.md`, frontmatter: { name: "a", description: "A" }, resources: [{ uri: `${scheme}://a/SKILL.md`, digest, size: 1 }] }) as never;
+    rememberSkillApproval(state, "demo", skill("skill", "sha256:1"));
+    expect(skillApproval(state, "demo", skill("Skill", "sha256:1"))).toBe("allowed");
+    expect(skillApproval(state, "demo", skill("Skill", "sha256:2"))).toBe("changed");
   });
 
   it("restores only exact skill records, and a revoke after the allow it revokes", () => {

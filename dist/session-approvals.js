@@ -200,7 +200,7 @@ export function restoreSessionApprovalState(state, branchEntries) {
         state.consentManager.restoreDecision(entry.data.serverName, entry.data.decision === "allow");
     }
 }
-/** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
+/** The server may spell the URI of a skill or file in several ways, and the SDK accepts each, so they compare by the normalized one. */
 export function skillUriOf(entry) {
     return new URL(entry.uri).href;
 }
@@ -208,8 +208,8 @@ export function skillUriOf(entry) {
 function skillManifestHash(entry) {
     if (entry.resources === "dynamic")
         return undefined;
-    const files = entry.resources.map(file => [file.uri, file.digest]).sort();
-    return createHash("sha256").update(stableStringify({ uri: entry.uri, files })).digest("hex");
+    const files = entry.resources.map(file => [skillUriOf(file), file.digest]).sort();
+    return createHash("sha256").update(stableStringify({ uri: skillUriOf(entry), files })).digest("hex");
 }
 /**
  * "allowed" when the user allowed this version of the skill, from this server config, for the session; "changed" when they

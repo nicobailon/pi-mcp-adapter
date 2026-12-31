@@ -130,8 +130,9 @@ export async function executeSkillAction(
     if (skill !== undefined && file === undefined && !ui) throw new SkillRefusal("approval_required", needsDialog(serverName, skill));
     let entry: Skill | undefined;
     if (skill !== undefined && file !== undefined) {
+      const uri = URL.canParse(skill) ? skillUriOf({ uri: skill }) : undefined;
       const matches = [...(state.activeSkills?.values() ?? [])]
-        .filter(each => each.serverName === serverName && (each.entry.uri === skill || each.entry.frontmatter.name === skill));
+        .filter(each => each.serverName === serverName && (skillUriOf(each.entry) === uri || each.entry.frontmatter.name === skill));
       if (matches.length === 0) {
         throw new SkillRefusal("skill_not_active", `Skill ${quote(skill)} on MCP server ${quote(serverName)} is not loaded in this session. ${askToLoad(state, serverName, skill)}`);
       }

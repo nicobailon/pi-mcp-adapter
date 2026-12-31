@@ -285,16 +285,16 @@ export function restoreSessionApprovalState(
   }
 }
 
-/** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
-export function skillUriOf(entry: Pick<Skill, "uri">): string {
+/** The server may spell the URI of a skill or file in several ways, and the SDK accepts each, so they compare by the normalized one. */
+export function skillUriOf(entry: { uri: string }): string {
   return new URL(entry.uri).href;
 }
 
 /** Binds an approval to the skill's SKILL.md URI and every file's URI and digest. A "dynamic" skill has no such set. */
 function skillManifestHash(entry: Pick<Skill, "uri" | "resources">): string | undefined {
   if (entry.resources === "dynamic") return undefined;
-  const files = entry.resources.map(file => [file.uri, file.digest]).sort();
-  return createHash("sha256").update(stableStringify({ uri: entry.uri, files })).digest("hex");
+  const files = entry.resources.map(file => [skillUriOf(file), file.digest]).sort();
+  return createHash("sha256").update(stableStringify({ uri: skillUriOf(entry), files })).digest("hex");
 }
 
 /**
