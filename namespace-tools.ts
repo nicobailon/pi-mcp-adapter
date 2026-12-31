@@ -3,10 +3,10 @@ import type { NestedCallHandOff } from "./proxy-modes.ts";
 import { Type } from "typebox";
 import type { McpExtensionState } from "./state.ts";
 import { isServerDisabled, type McpConfig } from "./types.ts";
-import { isServerCacheUsableForProxy, type MetadataCache } from "./metadata-cache.ts";
+import type { MetadataCache } from "./metadata-cache.ts";
 import { createMcpProxyToolCallRenderer, createMcpToolResultRenderer, resolveMcpToolRenderOptions, type McpToolRenderOptions, type RenderTheme, type McpToolRenderContext } from "./tool-result-renderer.ts";
 export { namespaceProxyName } from "./mcp-references.ts";
-import { hasCallableCachedTargets, isMcpServerDirectlyRegistered, namespaceProxyName, type DirectToolSelectorOverride } from "./mcp-references.ts";
+import { isMcpServerDirectlyRegistered, keepsNamespaceProxy, namespaceProxyName, type DirectToolSelectorOverride } from "./mcp-references.ts";
 
 /**
  * Namespace-proxy tool registration for proxy-only MCP servers.
@@ -40,8 +40,7 @@ function namespaceProxyCandidate(
   const definition = config.mcpServers[serverName];
   if (!definition || isServerDisabled(definition)) return null;
   if (isMcpServerDirectlyRegistered(definition, config.settings, serverName, envOverride)) return null;
-  const entry = cache.servers?.[serverName];
-  if (!entry || !isServerCacheUsableForProxy(entry, definition) || !hasCallableCachedTargets(entry, definition)) return null;
+  if (!keepsNamespaceProxy(cache.servers?.[serverName], definition)) return null;
   const toolName = namespaceProxyName(serverName);
   if (existingDirectNames.has(toolName)) return null;
   return {

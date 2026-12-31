@@ -277,32 +277,6 @@ export function isServerCacheValid(
   return true;
 }
 
-/**
- * Whether cached metadata can back an `mcp__<server>` namespace proxy even
- * though the entry is not valid for tool discovery.
- *
- * A proxy is named after the server and forwards every call through
- * `executeCall`, so its catalogue only has to prove the server listed tools
- * under this config. `cacheScope: "private"` and `ttlMs: 0` listings are never
- * valid across sessions, which used to drop the proxy at startup: a resumed
- * Anthropic transcript whose `tool_addition` block names `mcp__<server>` then
- * failed before the first request with `tool_reference_unresolved`.
- */
-export function isServerCacheUsableForProxy(
-  entry: ServerCacheEntry,
-  definition: ServerEntry,
-  environment: NodeJS.ProcessEnv = process.env,
-): boolean {
-  if (isServerCacheValid(entry, definition, 0, environment)) return true;
-  if (!entry || entry.discoveryFailed) return false;
-  if (entry.cacheScope !== "private" && entry.ttlMs !== 0) return false;
-  try {
-    return entry.configHash === computeServerHash(definition, environment);
-  } catch {
-    return false;
-  }
-}
-
 export function parseDirectToolSelectors(selectors: string[]): {
   servers: Set<string>;
   tools: Map<string, Set<string>>;

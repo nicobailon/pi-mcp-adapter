@@ -1,6 +1,6 @@
 import { isUiToolVisibleToModel } from "./ui-tool-visibility.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
-import { createCachedToolSelectorCandidateIndex, isServerCacheUsableForProxy, isServerCacheValid, parseDirectToolSelectors, type MetadataCache } from "./metadata-cache.ts";
+import { computeServerHash, createCachedToolSelectorCandidateIndex, isServerCacheValid, parseDirectToolSelectors, type MetadataCache } from "./metadata-cache.ts";
 import {
   formatServerNamespace,
   formatToolName,
@@ -87,8 +87,22 @@ export function isMcpServerDirectlyRegistered(
   return settings?.directTools === true || settings?.directTools === "search";
 }
 
-export function hasCallableCachedTargets(entry: Pick<ServerCacheEntry, "tools" | "resources">, definition: Pick<ServerEntry, "exposeResources">): boolean {
+function hasCallableCachedTargets(entry: Pick<ServerCacheEntry, "tools" | "resources">, definition: Pick<ServerEntry, "exposeResources">): boolean {
   return entry.tools.length > 0 || (definition.exposeResources !== false && (entry.resources?.length ?? 0) > 0);
+}
+
+/**
+ * Whether a saved listing backs a proxy-only server's `mcp__<server>` tool. Freshness (TTL, private scope, age)
+ * does not count: the proxy only forwards calls, and a session transcript that recorded it cannot be resumed
+ * once it disappears. The listing must still come from this config and show something to call.
+ */
+export function keepsNamespaceProxy(entry: ServerCacheEntry | undefined, definition: ServerEntry): boolean {
+  if (!entry || entry.discoveryFailed || !hasCallableCachedTargets(entry, definition)) return false;
+  try {
+    return entry.configHash === computeServerHash(definition);
+  } catch {
+    return false;
+  }
 }
 
 function hasNamespaceProxy(
@@ -105,10 +119,7 @@ function hasNamespaceProxy(
   if (isMcpServerDirectlyRegistered(definition, config.settings, serverName, envOverride)) return false;
   const toolName = namespaceProxyName(serverName);
   if (collidingNamespaceNames.has(toolName) || existingDirectNames.has(toolName)) return false;
-  // Registering a proxy for a private or zero-TTL listing keeps resumed
-  // transcripts resolvable, so references must agree with the registration.
-  const entry = cache?.servers[serverName];
-  return !!entry && isServerCacheUsableForProxy(entry, definition) && hasCallableCachedTargets(entry, definition);
+  return keepsNamespaceProxy(cache?.servers[serverName], definition);
 }
 
 function resolveValidCache(definition: ServerEntry | undefined, cache: MetadataCache | null, serverName: string): ServerCacheEntry | undefined {
@@ -268,6 +279,11 @@ function resolveKnownServerReference(
   }
   const entry = resolveValidCache(definition, cache, serverName);
   if (!entry) {
+    // A whole-server reference needs only the registered proxy; a tool reference needs a current listing.
+    if (parsed.tool === undefined && hasNamespaceProxy(config, cache, envOverride, collidingNamespaceNames, existingDirectNames, serverName)) {
+      addName(names, seen, namespaceProxyName(serverName));
+      return;
+    }
     diagnostics.push(`MCP reference "${parsed.raw}" cannot be resolved: no valid cached metadata for server "${serverName}"`);
     return;
   }
