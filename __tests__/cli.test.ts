@@ -732,11 +732,10 @@ describe("cli doctor", { timeout: 30_000 }, () => {
           : { tools: [
             { name: "ok", inputSchema: { type: "object" } },
             { name: "bad", inputSchema: { type: "object" }, annotations: "annotation-secret-value" },
-            // JSON.parse reads 1e999 as Infinity, which fails validation under a key the server chose.
-            { name: "badKey", inputSchema: { type: "object", properties: { "property-secret-name": "INFINITY" } } },
+            { name: "badKey", inputSchema: { type: "object", properties: ["property-secret-name"] } },
           ] };
         response.writeHead(200, { "Content-Type": "application/json" });
-        response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }).replace('"INFINITY"', "1e999"));
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
       });
     });
 
