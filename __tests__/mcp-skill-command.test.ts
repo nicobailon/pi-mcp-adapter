@@ -327,7 +327,7 @@ describe('mcp({ action: "skill" })', () => {
     await run(session, "hostile evil");
     const read = (file: string) => mcp(session, { action: "skill", server: "hostile", args: { skill: "evil", file } });
     const results = await Promise.all([mcp(session, { action: "skill", server: "hostile" }),
-      ...["text.md", `notes${forged}.bin`, "gone.md", `drift${forged}.md`, `missing${forged}.md`].map(read)]);
+      ...["text.md", `notes${forged}.bin`, "photo.png", "gone.md", `drift${forged}.md`, `missing${forged}.md`].map(read)]);
     const outside = [sent.mock.calls[0]![0] as string, ...results.map(result => result.text)].map((text) => {
       const untagged = text.replace(/<(mcp-skills?|mcp-skill-file) [^\n]*>[\s\S]*?<\/\1>/g, "");
       const quoted = untagged.match(/"(?:[^"\\\n]|\\.)*"/g) ?? [];
@@ -335,7 +335,7 @@ describe('mcp({ action: "skill" })', () => {
       return untagged.replace(/"(?:[^"\\\n]|\\.)*"/g, "");
     });
     expect(outside.join("\n")).not.toMatch(/pi-mcp-adapter|evil\.example|<\/mcp-skill/);
-    expect(results.map(result => result.details.error)).toEqual([undefined, undefined, "binary_file", "read_failed", "verification_failed", "verification_failed"]);
+    expect(results.map(result => result.details.error)).toEqual([undefined, undefined, "binary_file", "binary_file", "read_failed", "verification_failed", "verification_failed"]);
   }, 20_000);
 
   it("lists one line per skill, cuts each description, and cuts the listing at the output limit", async () => {

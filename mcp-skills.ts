@@ -187,7 +187,8 @@ async function readSkillFile(
   if (read.text === undefined) {
     const mimeType = read.mimeType ?? "application/octet-stream";
     const size = `${quote(mimeType)}, ${formatSize(read.bytes.byteLength)}`;
-    if (!mimeType.startsWith("image/")) throw new SkillRefusal("binary_file", `${quote(path)} of skill ${quote(name)} is binary (${size}) and is not shown.`);
+    // Providers reject a request with any other image type, and the result would stay in the session's history.
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(mimeType)) throw new SkillRefusal("binary_file", `${quote(path)} of skill ${quote(name)} is binary (${size}) and is not shown.`);
     if (guard.enabled && read.bytes.byteLength > guard.maxBytes!) {
       throw new SkillRefusal("binary_file", `${quote(path)} of skill ${quote(name)} is an image (${size}) over the output limit, so it is not shown.`);
     }
