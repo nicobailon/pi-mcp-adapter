@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
-import crossSpawn from "cross-spawn";
+import { spawn as crossSpawn } from "cross-spawn";
 import { getConfigPathFromArgv, openUrl } from "../utils.ts";
 
 vi.mock("node:os", async (importOriginal) => {
@@ -17,7 +17,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
-vi.mock("cross-spawn", () => ({ default: vi.fn() }));
+vi.mock("cross-spawn", () => ({ spawn: vi.fn() }));
 
 const launcher = { stdio: "ignore", detached: true };
 
@@ -140,8 +140,8 @@ describe("openUrl on win32", () => {
     const directory = await mkdtemp(join(tmpdir(), "pi-mcp-open space-"));
     const browser = join(directory, "oauth helper.cmd");
     const output = join(directory, "received-url.txt");
-    const actual = await vi.importActual<{ default: typeof crossSpawn }>("cross-spawn");
-    vi.mocked(crossSpawn).mockImplementationOnce(actual.default);
+    const actual = await vi.importActual<{ spawn: typeof crossSpawn }>("cross-spawn");
+    vi.mocked(crossSpawn).mockImplementationOnce(actual.spawn);
     await writeFile(browser, "@echo off\r\necho \"%~1\">\"%~dp0received-url.txt\"\r\n");
     try {
       await openUrl(expected, browser);

@@ -39,7 +39,7 @@
   "license": "MIT",
   "author": "Nico Bailon",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "bin": {
     "pi-mcp-adapter": "cli.js"
@@ -197,8 +197,8 @@
     "@napi-rs/keyring": "^2.1.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
-    "cross-spawn": "^7.0.6",
-    "recheck": "4.6.0-beta.3",
+    "cross-spawn": "^8.0.0",
+    "recheck": "4.6.2",
     "smol-toml": "^1.9.0",
     "strip-json-comments": "^5.0.3",
     "undici": "^6.28.1",
@@ -223,7 +223,6 @@
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@oxlint/plugins": "1.89.0",
     "@types/bun": "^1.0.0",
-    "@types/cross-spawn": "6.0.6",
     "@types/node": "20.19.43",
     "esbuild": "0.28.1",
     "oxlint": "1.89.0",
