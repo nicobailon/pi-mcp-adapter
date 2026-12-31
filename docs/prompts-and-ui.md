@@ -1,6 +1,6 @@
 # Prompts, elicitation, and MCP UI
 
-Features that go beyond tool calls: server prompt templates, servers asking the user for input, and interactive MCP UI windows.
+Features that go beyond tool calls: server prompt templates, skills from servers, servers asking the user for input, and interactive MCP UI windows.
 
 ## MCP Prompts
 
@@ -13,6 +13,24 @@ MCP servers can advertise prompt templates alongside tools and resources. The ad
 ```
 
 Prompt results are flattened into one user message, preserving `[user]` and `[assistant]` role markers for multi-message results. Servers without the `prompts` capability are not probed.
+
+## Skills from MCP servers
+
+A skill is a set of instructions for a task, such as how to review a change. Some MCP servers offer them through the [skills extension](https://modelcontextprotocol.io/extensions/skills/overview). `/mcp-skill <server> <skill> [request]` loads one into the conversation:
+
+```text
+/mcp-skill acme code-review check my last commit
+```
+
+Give the skill's name, or the URI of its `SKILL.md` for a skill the server doesn't list. Anything after it is sent along as your request.
+
+- Every load asks first. The dialog shows the server, what the skill says it does, and its files. A skill can lead the model to run commands and change files, so load only a skill you would follow yourself. Without an interactive UI, nothing is loaded.
+- After you say yes, the adapter reads `SKILL.md` and checks it against what the server listed. If it differs, nothing is loaded.
+- The model sees the skill marked as untrusted input from that server. Tool permissions the skill asks for are not granted.
+- Skills whose content the server generates on request, and skills over 512 files or 16 MiB, are not loaded.
+- The adapter doesn't read a skill's supporting files yet.
+
+A server that offers skills only over protocol 2026-07-28 needs `"protocolVersion": "auto"` on its entry.
 
 ## MCP Elicitation
 
