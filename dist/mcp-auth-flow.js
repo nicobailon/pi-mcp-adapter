@@ -321,10 +321,12 @@ function parseOAuthRedirectUri(redirectUri) {
     if (url.protocol !== "http:" || !isLocalhost) {
         throw new Error("OAuth redirectUri must be an https:// URI or an http:// localhost or loopback URI");
     }
-    if (!url.port) {
+    // URL.port drops an explicit :80. Recover it only from the original HTTP authority.
+    const explicitPort = url.port || /^http:\/\/[^/\\?#@]+:(\d+)(?:[/?#]|$)/i.exec(redirectUri)?.[1];
+    if (!explicitPort) {
         throw new Error("OAuth localhost redirectUri must include an explicit numeric port");
     }
-    const port = Number.parseInt(url.port, 10);
+    const port = Number.parseInt(explicitPort, 10);
     const callbackHost = hostname === "[::1]" ? "::1" : hostname;
     return {
         mode: "local",
