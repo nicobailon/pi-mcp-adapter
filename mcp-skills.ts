@@ -144,7 +144,7 @@ async function listSkills(state: McpExtensionState, serverName: string, skills: 
     Object.assign(connection, { skills: listed, skillListHints: { ...(ttlMs !== undefined ? { expiresAt: Date.now() + ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) }, skillDiscoveryFailed: false });
     updateMetadataCache(state, serverName);
   }
-  const lines = skillLines(listed.map(({ uri, frontmatter: { name, description } }) => ({ uri, name, description })));
+  const lines = skillLines({ skills: listed.map(({ uri, frontmatter: { name, description } }) => ({ uri, name, description })), total: listed.length });
   const guard = resolveMcpOutputGuardOptions(state.config.settings);
   const cut = guard.enabled ? truncateHead(lines.join("\n"), { maxBytes: guard.maxBytes!, maxLines: guard.maxLines! }) : undefined;
   const shown = cut?.truncated ? cut.outputLines : lines.length;
