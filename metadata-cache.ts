@@ -46,12 +46,18 @@ export function getMetadataCachePath(): string {
   return getAgentPath("mcp-cache.json");
 }
 
-/** The Pi session directory: the cache reads that directory's listings and records new listings under it. */
-export function setMetadataCacheDirectory(directory: string | undefined): void {
+/**
+ * The Pi session directory: the cache reads that directory's listings and records new listings under it.
+ * @internal
+ */
+export function setMetadataCacheDirectory(directory: string): void {
   sessionDirectory = directory;
 }
 
-/** The session directory if it reaches the server, through MCP roots or as a stdio server's spawn cwd. */
+/**
+ * The session directory if it reaches the server, through MCP roots or as a stdio server's spawn cwd.
+ * @internal
+ */
 export function listingDirectory(definition: ServerEntry): string | undefined {
   if (definition.roots !== false) return sessionDirectory;
   return definition.command && !definition.cwd ? sessionDirectory : undefined;
