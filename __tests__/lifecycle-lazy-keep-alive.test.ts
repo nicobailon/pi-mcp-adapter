@@ -734,7 +734,7 @@ describe("lazy-keep-alive lifecycle", () => {
     expect(fake.connections.has("srv")).toBe(false);
   });
 
-  it("still closes every server at shutdown when a removed server's close fails", async () => {
+  it.each([false, true])("still closes every server at shutdown when a removed server's close fails, and reports each failure (closeAll fails too: %s)", async (closeAllFails) => {
     const def = makeDefinition("keep-alive");
     lifecycle.registerServer("removed", def);
     lifecycle.markKeepAlive("removed", def);
@@ -742,7 +742,7 @@ describe("lazy-keep-alive lifecycle", () => {
     fake.connect = vi.fn(() => new Promise<FakeConnection>((resolve) => { resolveConnect = resolve; })) as never;
     let rejectClose!: (error: Error) => void;
     fake.close = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectClose = reject; }));
-    const closeAll = vi.fn(async () => {});
+    const closeAll = vi.fn(async () => { if (closeAllFails) throw new Error("closeAll failed"); });
     Object.assign(fake, { closeAll });
 
     const convergence = lifecycle.ensureConverged().catch(() => {});
@@ -753,7 +753,9 @@ describe("lazy-keep-alive lifecycle", () => {
     const shutdown = lifecycle.gracefulShutdown();
     rejectClose(new Error("close failed"));
 
-    await expect(shutdown).rejects.toThrow("close failed");
+    const failure = await shutdown.catch((error: unknown) => error);
+    const failures = failure instanceof AggregateError ? failure.errors : [failure];
+    expect(failures.map((error: Error) => error.message)).toEqual(["close failed", ...(closeAllFails ? ["closeAll failed"] : [])]);
     await convergence;
     expect(closeAll).toHaveBeenCalledTimes(1);
   });
