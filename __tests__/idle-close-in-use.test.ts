@@ -97,6 +97,27 @@ describe("idle shutdown never closes a server that is in use", () => {
     expect(idle()).toBe(true);
   });
 
+  it("keeps a reconnected server busy when a call from before the reconnect ends", async () => {
+    const first = gatedState();
+    const before = executeCall(first.state, "demo_noop", {}, "demo");
+    await first.dialogOpened;
+    await manager.close("demo");
+    await manager.connect("demo", { command: process.execPath, args: [fixture] });
+    const second = gatedState();
+    const after = executeCall(second.state, "demo_noop", {}, "demo");
+    await second.dialogOpened;
+
+    first.answer("Deny");
+    await expect(before).resolves.toMatchObject({ details: { error: "approval_denied" } });
+    advance(IDLE_MS + 1);
+    expect(idle()).toBe(false);
+
+    second.answer("Allow once");
+    await expect(after).resolves.toMatchObject({ content: [{ type: "text", text: "ok" }] });
+    advance(IDLE_MS + 1);
+    expect(idle()).toBe(true);
+  });
+
   it("releases a direct tool's server after a denied or aborted approval without calling the tool", async () => {
     const callTool = vi.spyOn(manager.getConnection("demo")!.client, "callTool");
     const execute = (state: McpExtensionState, signal?: AbortSignal) => createDirectToolExecutor(() => state, () => null, {

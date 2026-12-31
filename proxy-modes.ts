@@ -1879,12 +1879,12 @@ export async function executeCall(
   const serverValidatesArguments = validationError === undefined;
   if (handOff && !serverValidatesArguments) {
     // Held in flight while Pi's tool_call hooks, such as a permission dialog, run before the nested leg.
-    state.manager.incrementInFlight(serverName);
+    const release = state.manager.startInFlight(serverName);
     let handedOff: ProxyToolResult | undefined;
     try {
       handedOff = await handOff({ serverName, toolMeta, args: normalizedArgs, callIdentity });
     } finally {
-      state.manager.decrementInFlight(serverName);
+      release();
     }
     if (handedOff) return handedOff;
   }
@@ -1933,10 +1933,11 @@ export async function executeCall(
   let approval: ToolCallApprovalResult | undefined;
   // A call handed to the background task registry leaves its in-flight count there.
   let backgrounded = false;
+  let release = () => {};
   try {
     // In flight from here so an idle check cannot close the server while the approval dialog is open.
     state.manager.touch(serverName);
-    state.manager.incrementInFlight(serverName);
+    release = state.manager.startInFlight(serverName);
     approval = await ensureToolCallApproved(
       state,
       serverName,
@@ -2054,6 +2055,7 @@ export async function executeCall(
         tool: toolMeta.originalName,
         taskId,
         execution,
+        release,
         render: async (result) => {
           if (!result.isError) recordOutput(result);
           return renderResult(result, {});
@@ -2135,7 +2137,7 @@ export async function executeCall(
     if (uiSession?.reused) {
       uiSession.close();
     }
-    if (!backgrounded) state.manager.decrementInFlight(serverName);
+    if (!backgrounded) release();
     state.manager.touch(serverName);
   }
 }

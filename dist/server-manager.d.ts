@@ -81,6 +81,8 @@ export declare class McpServerManager {
     private listenStateChangedListener;
     private connectionReplacedListener;
     private connectionInitializedListener;
+    /** A replaced connection mapped to the one its in-flight count moved to. */
+    private readonly inFlightCarriers;
     private resourceUpdatedListeners;
     private pendingMetadataPublications;
     private elicitationConfig;
@@ -189,8 +191,12 @@ export declare class McpServerManager {
     getConnection(name: string): ServerConnection | undefined;
     getAllConnections(): Map<string, ServerConnection>;
     touch(name: string): void;
-    incrementInFlight(name: string): void;
-    decrementInFlight(name: string): void;
+    /**
+     * Counts a call on the current connection. The returned release ends it once,
+     * on that connection or the one a reconnect carried its count to, never on an
+     * unrelated later connection. Without a connection nothing is counted.
+     */
+    startInFlight(name: string): () => void;
     isIdle(name: string, timeoutMs: number): boolean;
 }
 export {};

@@ -370,7 +370,7 @@ export class BackgroundTaskRegistry {
         this.remove(entry);
         this.pendingDelivery.delete(entry);
         entry.releaseCancel();
-        this.manager.decrementInFlight(entry.server);
+        entry.release();
         this.manager.touch(entry.server);
         entry.finish();
     }

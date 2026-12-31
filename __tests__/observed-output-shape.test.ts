@@ -10,8 +10,7 @@ function stateWith(results: unknown[], outputSchema?: unknown) {
     manager: {
       getConnection: vi.fn(() => ({ status: "connected", client: { callTool }, tools, resources: [] })),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     },
     toolMetadata: new Map([["demo", [{ name: "demo_list", originalName: "list", description: "List things", outputSchema }]]]),

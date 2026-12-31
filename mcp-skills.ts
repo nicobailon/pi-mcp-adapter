@@ -42,13 +42,13 @@ export async function loadSkillForCommand(state: McpExtensionState, args: string
   }
   const skills = skillsOf(state, serverName);
 
-  state.manager.incrementInFlight(serverName);
+  const release = state.manager.startInFlight(serverName);
   try {
     const options = state.manager.getRequestOptions(serverName, runtime.signal);
     const loaded = await activateSkill(state, serverName, skills, ref, runtime.ui, "user", options, runtime.signal);
     return loaded && request ? `${loaded.block}\n\n${request}` : loaded?.block;
   } finally {
-    state.manager.decrementInFlight(serverName);
+    release();
     state.manager.touch(serverName);
   }
 }
@@ -147,7 +147,7 @@ export async function executeSkillAction(
     }
     if (!await runtime.lazyConnect(state, serverName, runtime.signal)) return unconnectedServerResult(state, "skill", serverName);
     const skills = skillsOf(state, serverName);
-    state.manager.incrementInFlight(serverName);
+    const release = state.manager.startInFlight(serverName);
     try {
       const options = state.manager.getRequestOptions(serverName, runtime.signal);
       if (entry) return await readSkillFile(state, serverName, skills, entry, skill!, file as string, offset, options);
@@ -156,7 +156,7 @@ export async function executeSkillAction(
       if (!loaded) throw new SkillRefusal("approval_denied", `Loading skill ${quote(skill)} from MCP server ${quote(serverName)} was declined in the approval dialog. It was not loaded.`);
       return { content: [{ type: "text", text: loaded.block }], details: { mode: "skill", server: serverName, skill: loaded.entry.frontmatter.name, uri: loaded.entry.uri } };
     } finally {
-      state.manager.decrementInFlight(serverName);
+      release();
       state.manager.touch(serverName);
     }
   } catch (error) {

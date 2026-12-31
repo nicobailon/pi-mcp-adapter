@@ -40,8 +40,7 @@ function createState(broker: (request: McpToolApprovalRequest) => void) {
       getConnection: () => connection,
       getRequestOptions: () => undefined,
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     },
     failureTracker: new Map(),
     failureMessages: new Map(),
@@ -90,7 +89,7 @@ describe("broker deny reason", () => {
       const { state } = createState(claiming(() => ({ decision: "deny", reason: "Z okna" })));
       const connection = { status: "connected", client: { callTool: vi.fn() }, tools: [{ name: "send" }] } as unknown as ServerConnection;
       const manager = {
-        getConnection: vi.fn(() => connection), touch: vi.fn(), incrementInFlight: vi.fn(), decrementInFlight: vi.fn(),
+        getConnection: vi.fn(() => connection), touch: vi.fn(), startInFlight: vi.fn(() => () => {}),
         getRequestOptions: vi.fn(() => undefined),
       } as unknown as McpServerManager;
       handle = await startUiServer({

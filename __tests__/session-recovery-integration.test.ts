@@ -302,8 +302,7 @@ describe("session recovery — proxy path (proxy-modes.ts executeCall)", () => {
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -349,8 +348,7 @@ describe("session recovery — proxy path (proxy-modes.ts executeCall)", () => {
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -392,8 +390,7 @@ describe("session recovery — proxy path (proxy-modes.ts executeCall)", () => {
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -434,8 +431,7 @@ describe("session recovery — proxy path (proxy-modes.ts executeCall)", () => {
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -487,8 +483,7 @@ describe("session recovery — direct-tools path (direct-tools.ts createDirectTo
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -539,8 +534,7 @@ describe("session recovery — direct-tools path (direct-tools.ts createDirectTo
       reconnect: vi.fn(async () => fresh),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {
@@ -588,8 +582,7 @@ describe("session recovery — direct-tools path (direct-tools.ts createDirectTo
       close: vi.fn(async () => {}),
       getRequestOptions: vi.fn(() => undefined),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
     };
 
     const state = {

@@ -228,6 +228,8 @@ export class McpServerManager {
     listenStateChangedListener;
     connectionReplacedListener;
     connectionInitializedListener;
+    /** A replaced connection mapped to the one its in-flight count moved to. */
+    inFlightCarriers = new WeakMap();
     resourceUpdatedListeners = new Map();
     pendingMetadataPublications = new Map();
     elicitationConfig;
@@ -867,7 +869,10 @@ export class McpServerManager {
             await this.disposeConnection(fresh);
             return routeAtPublish ?? this.connect(name, definition, signal);
         }
-        fresh.inFlight = Math.max(fresh.inFlight, staleConnection.inFlight);
+        // Calls still counted on the stale route, such as one recovering onto `fresh`, release on `fresh`.
+        fresh.inFlight += staleConnection.inFlight;
+        staleConnection.inFlight = 0;
+        this.inFlightCarriers.set(staleConnection, fresh);
         this.connections.set(name, fresh);
         this.watchListenSubscription(name, fresh, fresh.listenSubscription);
         if ([...this.resourceUpdatedListeners.values()].some(registration => registration.serverName === name)) {
@@ -1734,14 +1739,14 @@ export class McpServerManager {
         if (!connection || connection.status !== "connected") {
             throw new Error(`Server "${name}" is not connected`);
         }
+        this.touch(name);
+        const release = this.startInFlight(name);
         try {
-            this.touch(name);
-            this.incrementInFlight(name);
             await this.ensureListen(name, connection);
             return await connection.client.getPrompt({ name: promptName, ...(args ? { arguments: args } : {}) }, this.getRequestOptions(name, signal));
         }
         finally {
-            this.decrementInFlight(name);
+            release();
             this.touch(name);
         }
     }
@@ -1753,15 +1758,15 @@ export class McpServerManager {
         if (!connection || connection.status !== "connected") {
             throw new Error(`Server "${name}" is not connected`);
         }
+        this.touch(name);
+        const release = this.startInFlight(name);
         try {
-            this.touch(name);
-            this.incrementInFlight(name);
             const refreshRead = await this.prepareResourceUse(name, uri, connection);
             const requestOptions = this.getRequestOptions(name, signal);
             return await connection.client.readResource({ uri }, refreshRead ? { ...requestOptions, cacheMode: "refresh" } : requestOptions);
         }
         finally {
-            this.decrementInFlight(name);
+            release();
             this.touch(name);
         }
     }
@@ -1894,17 +1899,27 @@ export class McpServerManager {
             connection.lastUsedAt = Date.now();
         }
     }
-    incrementInFlight(name) {
+    /**
+     * Counts a call on the current connection. The returned release ends it once,
+     * on that connection or the one a reconnect carried its count to, never on an
+     * unrelated later connection. Without a connection nothing is counted.
+     */
+    startInFlight(name) {
         const connection = this.connections.get(name);
-        if (connection) {
-            connection.inFlight = (connection.inFlight ?? 0) + 1;
-        }
-    }
-    decrementInFlight(name) {
-        const connection = this.connections.get(name);
-        if (connection && connection.inFlight) {
-            connection.inFlight--;
-        }
+        if (!connection)
+            return () => { };
+        connection.inFlight = (connection.inFlight ?? 0) + 1;
+        let released = false;
+        return () => {
+            if (released)
+                return;
+            released = true;
+            let holder = connection;
+            for (let next = this.inFlightCarriers.get(holder); next; next = this.inFlightCarriers.get(next))
+                holder = next;
+            if (holder.inFlight)
+                holder.inFlight--;
+        };
     }
     isIdle(name, timeoutMs) {
         const connection = this.connections.get(name);

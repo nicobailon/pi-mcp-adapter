@@ -12,6 +12,8 @@ export interface BackgroundTaskStart {
     tool: string;
     taskId: string;
     execution: BackgroundToolExecution;
+    /** Ends the call's in-flight count, which the registry holds until the task settles. */
+    release: () => void;
     /** Renders a completed tool result the way the call site renders an inline one. */
     render: (result: Record<string, unknown>) => Promise<RenderedTaskResult>;
     /** Bounds a failure or cancel reason, which may come from the server, with the call site's output guard. */
@@ -81,7 +83,7 @@ export declare class BackgroundTaskRegistry {
     private readonly resuming;
     /** Set once a session that persists its tasks starts stopping; see the ownership note below. */
     private stopping;
-    constructor(manager: Pick<McpServerManager, "decrementInFlight" | "touch">, sendMessage: SendMessageFn, ownerSignal: AbortSignal, onChange?: () => void, 
+    constructor(manager: Pick<McpServerManager, "touch">, sendMessage: SendMessageFn, ownerSignal: AbortSignal, onChange?: () => void, 
     /** Records a task handed off by a stopping session. Without it, stopping the session cancels its tasks. */
     persistHandedOff?: ((task: HandedOffTask) => void) | undefined);
     get size(): number;

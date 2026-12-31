@@ -868,9 +868,9 @@ const guard = async (text: string) => ({ content: [{ type: "text" as const, text
 
 function registry(options: { owner?: AbortController; persist?: (task: HandedOffTask) => void; onChange?: () => void } = {}) {
   const sendMessage = vi.fn();
-  const manager = { decrementInFlight: vi.fn(), touch: vi.fn() };
+  const released = vi.fn();
   const owner = options.owner ?? new AbortController();
-  return { tasks: new BackgroundTaskRegistry(manager, sendMessage, owner.signal, options.onChange, options.persist), sendMessage, manager, owner };
+  return { tasks: new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, owner.signal, options.onChange, options.persist), sendMessage, released, owner };
 }
 
 function attach(stack: ReturnType<typeof fakeModernTaskStack>, serverDefinition: typeof definition = definition) {
@@ -879,10 +879,10 @@ function attach(stack: ReturnType<typeof fakeModernTaskStack>, serverDefinition:
   });
 }
 
-async function startOn(tasks: BackgroundTaskRegistry, session: TaskEnabledSession) {
+async function startOn(tasks: BackgroundTaskRegistry, session: TaskEnabledSession, release: () => void = () => {}) {
   const started = await startToolViaTaskSession(session, { name: "slow_tool", args: {} });
   if (started.kind !== "task") throw new Error("expected a task");
-  return { done: tasks.start({ server: "task-server", tool: "slow_tool", taskId: started.taskId, execution: started.execution, render, guard }) };
+  return { done: tasks.start({ server: "task-server", tool: "slow_tool", taskId: started.taskId, execution: started.execution, release, render, guard }) };
 }
 
 describe("background task delivery over a task session", () => {
@@ -910,7 +910,7 @@ describe("background task delivery over a task session", () => {
       const started = await startToolViaTaskSession(attachment!.session, { name: "hello_world", args: {} });
       expect(started.kind).toBe("task");
       if (started.kind !== "task") return;
-      await tasks.start({ server: "task-server", tool: "hello_world", taskId: started.taskId, execution: started.execution, render, guard });
+      await tasks.start({ server: "task-server", tool: "hello_world", taskId: started.taskId, execution: started.execution, release: () => {}, render, guard });
 
       expect(onElicitation).toHaveBeenCalledTimes(1);
       expect(server.updates[0]).toMatchObject({ taskId: "task-e2e-1", inputResponses: { name: { action: "accept", content: { name: "Luca" } } } });
@@ -948,14 +948,14 @@ describe("background task delivery over a task session", () => {
     const second = fakeModernTaskStack(script, first.server, "second");
     const replaced = await attach(first);
     const replacement = await attach(second);
-    const { tasks, sendMessage, manager } = registry();
+    const { tasks, sendMessage, released } = registry();
     try {
-      const { done } = await startOn(tasks, replaced!.session);
+      const { done } = await startOn(tasks, replaced!.session, released);
 
       await tasks.handOver("task-server", { taskSession: replacement!.session, closed: () => false });
       await replaced!.session.close();
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).not.toHaveBeenCalled();
+      expect(released).not.toHaveBeenCalled();
 
       script.statuses.push({ status: "completed", result: { resultType: "complete", content: [{ type: "text", text: "built" }], isError: false } });
       await done;
@@ -966,7 +966,7 @@ describe("background task delivery over a task session", () => {
         { type: "text", text: "MCP task task-e2e-1 (task-server/slow_tool) completed." },
         { type: "text", text: "built" },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     } finally {
       await replacement!.session.close();
     }
@@ -983,9 +983,9 @@ describe("background task delivery over a task session", () => {
     const replacement = replacementDefinition === undefined
       ? undefined
       : await attach(fakeModernTaskStack({ ...script, forgetsTasks }, first.server, "second"), replacementDefinition);
-    const { tasks, sendMessage, manager } = registry();
+    const { tasks, sendMessage, released } = registry();
     try {
-      const { done } = await startOn(tasks, replaced!.session);
+      const { done } = await startOn(tasks, replaced!.session, released);
 
       await tasks.handOver("task-server", { taskSession: replacement?.session, closed: () => false });
       await replaced!.session.close();
@@ -1000,7 +1000,7 @@ describe("background task delivery over a task session", () => {
         ],
         details: { task: { status: "unknown" }, error: "task_outcome_unknown" },
       });
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     } finally {
       await replacement?.session.close();
     }
@@ -1011,7 +1011,7 @@ describe("background task delivery over a task session", () => {
     const first = fakeModernTaskStack(script);
     const replaced = await attach(first);
     const replacement = await attach(fakeModernTaskStack({ ...script, forgetsTasks: true }, first.server, "second"));
-    const manager = { decrementInFlight: vi.fn(), touch: vi.fn() };
+    const released = vi.fn();
     // Like init.ts in the terminal: a turn-triggering send first waits for keep-alive convergence,
     // and here that convergence is the reconnect whose listener runs this hand-over.
     let convergence!: Promise<void>;
@@ -1025,9 +1025,9 @@ describe("background task delivery over a task session", () => {
       sent.push(message);
       delivery?.onSent();
     });
-    const tasks = new BackgroundTaskRegistry(manager, sendMessage, new AbortController().signal);
+    const tasks = new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, new AbortController().signal);
     try {
-      const { done } = await startOn(tasks, replaced!.session);
+      const { done } = await startOn(tasks, replaced!.session, released);
       let handedOver = false;
       convergence = tasks.handOver("task-server", { taskSession: replacement!.session, closed: () => false })
         .then(() => { handedOver = true; });
@@ -1039,7 +1039,7 @@ describe("background task delivery over a task session", () => {
       await done;
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ details: { task: { status: "unknown" }, error: "task_outcome_unknown" } });
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     } finally {
       await replacement!.session.close();
     }
@@ -1078,9 +1078,9 @@ describe("background task delivery over a task session", () => {
     const replaced = await attach(first);
     const replacement = await attach(second);
     const owner = new AbortController();
-    const { tasks, sendMessage, manager } = registry({ owner });
+    const { tasks, sendMessage, released } = registry({ owner });
     try {
-      const { done } = await startOn(tasks, replaced!.session);
+      const { done } = await startOn(tasks, replaced!.session, released);
       await tasks.handOver("task-server", { taskSession: replacement!.session, closed: () => false });
       await replaced!.session.close();
 
@@ -1090,7 +1090,7 @@ describe("background task delivery over a task session", () => {
       expect(first.server.cancels).toEqual([{ connection: "second", taskId: "task-e2e-1" }]);
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage.mock.calls[0]![0].details).toMatchObject({ task: { status: "cancelled" } });
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     } finally {
       await replacement!.session.close();
     }
@@ -1101,10 +1101,10 @@ describe("background task delivery over a task session", () => {
     const first = fakeModernTaskStack(script);
     const replaced = await attach(first);
     const replacement = await attach(fakeModernTaskStack(script, first.server, "second"));
-    const { tasks, sendMessage, manager } = registry();
+    const { tasks, sendMessage, released } = registry();
     let replacementClosed = false;
     try {
-      const { done } = await startOn(tasks, replaced!.session);
+      const { done } = await startOn(tasks, replaced!.session, released);
 
       const handingOver = tasks.handOver("task-server", { taskSession: replacement!.session, closed: () => replacementClosed });
       replacementClosed = true;
@@ -1121,7 +1121,7 @@ describe("background task delivery over a task session", () => {
         ],
         details: { task: { status: "cancelled" }, error: "task_cancelled" },
       });
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     } finally {
       await replaced!.session.close();
     }
@@ -1135,7 +1135,7 @@ describe("background tasks across a session stop and start", () => {
     const connection = await attach(stack);
     const persisted: HandedOffTask[] = [];
     const stopping = registry({ persist: (task) => persisted.push(task) });
-    const { done } = await startOn(stopping.tasks, connection!.session);
+    const { done } = await startOn(stopping.tasks, connection!.session, stopping.released);
 
     await stopping.tasks.handOffForShutdown();
     stopping.owner.abort();
@@ -1155,7 +1155,7 @@ describe("background tasks across a session stop and start", () => {
     }]);
     expect(stack.server.cancels).toEqual([]);
     expect(stopping.sendMessage).not.toHaveBeenCalled();
-    expect(stopping.manager.decrementInFlight).toHaveBeenCalledTimes(1);
+    expect(stopping.released).toHaveBeenCalledTimes(1);
     expect(stopping.tasks.size).toBe(0);
   });
 
@@ -1163,10 +1163,10 @@ describe("background tasks across a session stop and start", () => {
     const script = { statuses: [{ status: "working" }] as Array<Record<string, unknown>> };
     const { stack, persisted } = await handedOffTask(script);
     const connection = await attach(fakeModernTaskStack(script, stack.server, "second"));
-    const { tasks, sendMessage, manager } = registry();
+    const { tasks, sendMessage, released } = registry();
     try {
       const restored = tasks.restore(
-        { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, render, guard },
+        { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, release: released, render, guard },
         { taskSession: connection!.session, closed: () => false },
       );
       script.statuses.push({ status: "completed", result: { resultType: "complete", content: [{ type: "text", text: "built" }], isError: false } });
@@ -1177,7 +1177,7 @@ describe("background tasks across a session stop and start", () => {
         { type: "text", text: "MCP task task-e2e-1 (task-server/slow_tool) completed." },
         { type: "text", text: "built" },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       expect(stack.server.cancels).toEqual([]);
     } finally {
       await connection!.session.close();
@@ -1194,7 +1194,7 @@ describe("background tasks across a session stop and start", () => {
     const restarted = registry({ persist: (task) => again.push(task), onChange: () => followed() });
     try {
       const restored = restarted.tasks.restore(
-        { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, render, guard },
+        { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, release: restarted.released, render, guard },
         { taskSession: connection!.session, closed: () => false },
       );
       await following;
@@ -1205,7 +1205,7 @@ describe("background tasks across a session stop and start", () => {
       expect(again).toEqual([expect.objectContaining({ key: "task-server/task-e2e-1" })]);
       expect(stack.server.cancels).toEqual([]);
       expect(restarted.sendMessage).not.toHaveBeenCalled();
-      expect(restarted.manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(restarted.released).toHaveBeenCalledTimes(1);
     } finally {
       await connection!.session.close();
     }
@@ -1215,10 +1215,10 @@ describe("background tasks across a session stop and start", () => {
     const script = { statuses: [{ status: "working" }] };
     const { stack, persisted } = await handedOffTask(script);
     const connection = await attach(fakeModernTaskStack(script, stack.server, "second"));
-    const { tasks, sendMessage, manager, owner } = registry();
+    const { tasks, sendMessage, released, owner } = registry();
 
     const restored = tasks.restore(
-      { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, render, guard },
+      { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, release: released, render, guard },
       { taskSession: connection!.session, closed: () => true },
     );
     owner.abort();
@@ -1227,7 +1227,7 @@ describe("background tasks across a session stop and start", () => {
 
     expect(sendMessage).not.toHaveBeenCalled();
     expect(stack.server.cancels).toEqual([]);
-    expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   it.each(["never answers", "answers after the reconnect"])(
@@ -1241,11 +1241,11 @@ describe("background tasks across a session stop and start", () => {
       const held = new Promise<void>((resolve) => { answerPoll = resolve; });
       const replaced = await attach(fakeModernTaskStack({ ...script, beforePoll: () => { polled(); return held; } }, stack.server, "second"));
       const replacement = await attach(fakeModernTaskStack(script, stack.server, "third"));
-      const { tasks, sendMessage, manager } = registry();
+      const { tasks, sendMessage, released } = registry();
       let replacedClosed = false;
       try {
         const restored = tasks.restore(
-          { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, render, guard },
+          { server: "task-server", tool: "slow_tool", reference: persisted[0]!.reference, release: released, render, guard },
           { taskSession: replaced!.session, closed: () => replacedClosed },
         );
         await asked;
@@ -1267,7 +1267,7 @@ describe("background tasks across a session stop and start", () => {
           { type: "text", text: "MCP task task-e2e-1 (task-server/slow_tool) completed." },
           { type: "text", text: "built" },
         ]);
-        expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+        expect(released).toHaveBeenCalledTimes(1);
       } finally {
         await replacement!.session.close();
       }
@@ -1321,8 +1321,8 @@ describe("background tasks across a session stop and start", () => {
     it.each(["fails", "succeeds"])("persists, and never cancels, a task the session stops for while a reconnect's resume %s", async (outcome) => {
       const log: string[] = [];
       const persisted: HandedOffTask[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
-      void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), render, guard });
+      const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
+      void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), release: released, render, guard });
       const resume = pendingResume();
       let replacementClosed = false;
       const handingOver = tasks.handOver("task-server", { taskSession: resume.taskSession, closed: () => replacementClosed });
@@ -1338,16 +1338,16 @@ describe("background tasks across a session stop and start", () => {
       expect(persisted).toEqual([expect.objectContaining({ key: "task-server/t-1" })]);
       expect(log.filter((line) => line.endsWith(".cancel"))).toEqual([]);
       expect(log).toEqual(outcome === "fails" ? [] : ["resumed.detach"]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
     it("lets a restored task run on, still pending, when its resume answers after the session stopped", async () => {
       const log: string[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: () => {} });
+      const { tasks, sendMessage, released, owner } = registry({ persist: () => {} });
       const resume = pendingResume();
       const restored = tasks.restore(
-        { server: "task-server", tool: "slow_tool", reference, render, guard },
+        { server: "task-server", tool: "slow_tool", reference, release: released, render, guard },
         { taskSession: resume.taskSession, closed: () => false },
       );
       await resume.asked;
@@ -1359,16 +1359,16 @@ describe("background tasks across a session stop and start", () => {
 
       expect(log).toEqual(["resumed.detach"]);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("lets a restored task run on, still pending, when its resume answers after the owner stopped without a hand-off", async () => {
       const log: string[] = [];
       const persisted: HandedOffTask[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
+      const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
       const resume = pendingResume();
       const restored = tasks.restore(
-        { server: "task-server", tool: "slow_tool", reference, render, guard },
+        { server: "task-server", tool: "slow_tool", reference, release: released, render, guard },
         { taskSession: resume.taskSession, closed: () => false },
       );
       await resume.asked;
@@ -1381,16 +1381,16 @@ describe("background tasks across a session stop and start", () => {
       expect(log).toEqual(["resumed.detach"]);
       expect(persisted).toEqual([]);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
-    const restoredTask = (taskId: string) =>
-      ({ server: "task-server", tool: "slow_tool", reference: { ...reference, taskId }, render, guard });
+    const restoredTask = (taskId: string, release: () => void = () => {}) =>
+      ({ server: "task-server", tool: "slow_tool", reference: { ...reference, taskId }, release, render, guard });
     it("hands over a restored task whose resume answered on the old connection just as it was replaced", async () => {
       const log: string[] = [];
-      const { tasks, sendMessage, manager } = registry();
+      const { tasks, sendMessage, released } = registry();
       const resume = pendingResume();
-      const restored = tasks.restore(restoredTask("t-1"), { taskSession: resume.taskSession, closed: () => false });
+      const restored = tasks.restore(restoredTask("t-1", released), { taskSession: resume.taskSession, closed: () => false });
       await resume.asked;
       const fresh = controlledExecution(log, "fresh");
       const resumeTask = vi.fn(async () => fresh.execution);
@@ -1409,7 +1409,7 @@ describe("background tasks across a session stop and start", () => {
         { type: "text", text: "MCP task t-1 (task-server/slow_tool) completed." },
         { type: "text", text: "built" },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("returns from a hand-over only once a restore's execution on the old connection settled, so closing it sends no cancel", async () => {
@@ -1453,9 +1453,9 @@ describe("background tasks across a session stop and start", () => {
     it("leaves a restore still resuming pending, without resuming it again, when its connection is replaced while the session stops", async () => {
       const log: string[] = [];
       const persisted: HandedOffTask[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
+      const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
       const resume = pendingResume();
-      const restored = tasks.restore(restoredTask("t-1"), { taskSession: resume.taskSession, closed: () => false });
+      const restored = tasks.restore(restoredTask("t-1", released), { taskSession: resume.taskSession, closed: () => false });
       await resume.asked;
       const resumeTask = vi.fn();
 
@@ -1470,7 +1470,7 @@ describe("background tasks across a session stop and start", () => {
       expect(cancels(log)).toEqual([]);
       expect(persisted).toEqual([]);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
 
@@ -1479,12 +1479,12 @@ describe("background tasks across a session stop and start", () => {
       async (when) => {
         const log: string[] = [];
         const persisted: HandedOffTask[] = [];
-        const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
+        const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
         if (when !== "with nothing running") {
-          void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-0", execution: loggedExecution(log, "running"), render, guard });
+          void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-0", execution: loggedExecution(log, "running"), release: released, render, guard });
         }
         const resume = pendingResume();
-        const restored = tasks.restore(restoredTask("t-1"), { taskSession: resume.taskSession, closed: () => false });
+        const restored = tasks.restore(restoredTask("t-1", released), { taskSession: resume.taskSession, closed: () => false });
         await resume.asked;
 
         const handingOff = tasks.handOffForShutdown();
@@ -1499,7 +1499,7 @@ describe("background tasks across a session stop and start", () => {
         expect(log).toContain("restored.detach");
         expect(persisted.map((task) => task.key)).toEqual(when === "with nothing running" ? [] : ["task-server/t-0"]);
         expect(sendMessage).not.toHaveBeenCalled();
-        expect(manager.decrementInFlight).toHaveBeenCalledTimes(when === "with nothing running" ? 1 : 2);
+        expect(released).toHaveBeenCalledTimes(when === "with nothing running" ? 1 : 2);
       },
     );
 
@@ -1507,9 +1507,9 @@ describe("background tasks across a session stop and start", () => {
       const log: string[] = [];
       let followed!: () => void;
       const following = new Promise<void>((resolve) => { followed = resolve; });
-      const { tasks, sendMessage, manager } = registry({ onChange: () => followed() });
+      const { tasks, sendMessage, released } = registry({ onChange: () => followed() });
       const taskSession = { resumeTask: async () => loggedExecution(log, "restored") } as unknown as TaskEnabledSession;
-      const restored = tasks.restore(restoredTask("t-1"), { taskSession, closed: () => false });
+      const restored = tasks.restore(restoredTask("t-1", released), { taskSession, closed: () => false });
       await following;
 
       expect(await tasks.stop("task-server/t-1", "the agent")).toBe(true);
@@ -1521,15 +1521,15 @@ describe("background tasks across a session stop and start", () => {
         { type: "text", text: "MCP task t-1 (task-server/slow_tool) cancelled." },
         { type: "text", text: "Stopped by the agent." },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("delivers once when a task ends on the server while a reconnect hands it over", async () => {
       const log: string[] = [];
-      const { tasks, sendMessage, manager } = registry();
+      const { tasks, sendMessage, released } = registry();
       const old = controlledExecution(log, "old");
       const resumed = controlledExecution(log, "resumed");
-      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: old.execution, render, guard });
+      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: old.execution, release: released, render, guard });
       const taskSession = {
         resumeTask: async () => { resumed.finish(completed); return resumed.execution; },
       } as unknown as TaskEnabledSession;
@@ -1545,13 +1545,13 @@ describe("background tasks across a session stop and start", () => {
         { type: "text", text: "MCP task t-1 (task-server/slow_tool) completed." },
         { type: "text", text: "built" },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("sends at most one cancel and one message when a stop lands in a reconnect's resume window", async () => {
       const log: string[] = [];
-      const { tasks, sendMessage, manager } = registry();
-      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), render, guard });
+      const { tasks, sendMessage, released } = registry();
+      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), release: released, render, guard });
       const resume = pendingResume();
       const handingOver = tasks.handOver("task-server", { taskSession: resume.taskSession, closed: () => false });
       await resume.asked;
@@ -1570,14 +1570,14 @@ describe("background tasks across a session stop and start", () => {
         { type: "text", text: "MCP task t-1 (task-server/slow_tool) cancelled." },
         { type: "text", text: "Stopped by the agent." },
       ]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("finds nothing to stop once the session stopping took over a task in a reconnect's resume window", async () => {
       const log: string[] = [];
       const persisted: HandedOffTask[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
-      void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), render, guard });
+      const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
+      void tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "old"), release: released, render, guard });
       const resume = pendingResume();
       const handingOver = tasks.handOver("task-server", { taskSession: resume.taskSession, closed: () => false });
       await resume.asked;
@@ -1591,37 +1591,37 @@ describe("background tasks across a session stop and start", () => {
       expect(cancels(log)).toEqual([]);
       expect(persisted).toHaveLength(1);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
 
     it("persists, and never cancels, a task that starts after the session began stopping", async () => {
       const log: string[] = [];
       const persisted: HandedOffTask[] = [];
-      const { tasks, sendMessage, manager, owner } = registry({ persist: (task) => persisted.push(task) });
+      const { tasks, sendMessage, released, owner } = registry({ persist: (task) => persisted.push(task) });
       await tasks.handOffForShutdown();
 
-      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "late"), render, guard });
+      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "late"), release: released, render, guard });
       owner.abort();
       await done;
 
       expect(persisted).toEqual([expect.objectContaining({ key: "task-server/t-1", reference: expect.objectContaining({ taskId: "t-1" }) })]);
       expect(cancels(log)).toEqual([]);
       expect(sendMessage).not.toHaveBeenCalled();
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
       expect(tasks.size).toBe(0);
     });
 
     it("still cancels a task that starts while a runtime without a session record stops", async () => {
       const log: string[] = [];
-      const { tasks, manager, owner } = registry();
+      const { tasks, released, owner } = registry();
       await tasks.handOffForShutdown();
 
-      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "late"), render, guard });
+      const done = tasks.start({ server: "task-server", tool: "slow_tool", taskId: "t-1", execution: loggedExecution(log, "late"), release: released, render, guard });
       owner.abort();
       await done;
 
       expect(cancels(log)).toEqual(["late.cancel"]);
-      expect(manager.decrementInFlight).toHaveBeenCalledTimes(1);
+      expect(released).toHaveBeenCalledTimes(1);
     });
   });
 });
