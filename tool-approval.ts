@@ -281,15 +281,15 @@ async function approveToolCall(
   const ownedSignal = combineAbortSignals(state.owner?.signal, signal);
   const approvedServers = state.approvedServers ??= new Map();
   // A session-wide yes answered after a branch change lets this call run, but is not remembered there.
-  const sessionToolCalls = state.approvedToolCalls ??= new Map<string, true>();
-  const rememberForSession = () => {
-    if (state.approvedToolCalls === sessionToolCalls) rememberToolApproval(state, serverName, toolMeta, args);
+  const rememberIfStill = (askedWith: Map<string, true>) => {
+    if (state.approvedToolCalls === askedWith) rememberToolApproval(state, serverName, toolMeta, args);
   };
+  const brokerToolCalls = state.approvedToolCalls ??= new Map<string, true>();
   const serverIdentity = getServerApprovalIdentity(state, serverName);
   const brokerDecision = await requestBrokerApproval(state.approvalEvents, serverName, toolMeta, args, origin, signal);
   if (brokerDecision === "allow_once") return { ok: true };
   if (brokerDecision === "allow_for_session") {
-    rememberForSession();
+    rememberIfStill(brokerToolCalls);
     return { ok: true };
   }
   if (brokerDecision === "deny") return { ok: false, reason: "denied" };
@@ -350,7 +350,7 @@ async function approveToolCall(
     return { ok: true };
   }
   if (decision === "Allow for session") {
-    rememberForSession();
+    rememberIfStill(approvedToolCalls);
     return { ok: true };
   }
   if (decision === "Deny") return { ok: false, reason: "denied", denyReason: "The user denied it in the approval dialog." };

@@ -136,6 +136,17 @@ describe("server-wide runtime approval", () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
+  it("remembers a session yes for the branch its dialog opened on, also when a broker abstained after a branch change", async () => {
+    const { state, select, persist } = fixture();
+    state.approvalEvents = { emit: (_channel: string, request: McpToolApprovalRequest) => request.claim(async () => {
+      restoreSessionApprovalState(state, []);
+      return "abstain";
+    }) } as never;
+    select.mockResolvedValue("Allow for session");
+    expect(await approve(state)).toEqual({ ok: true });
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
   it("does not reuse broad grants from stopped runtimes", async () => {
     const { state } = fixture();
     await approve(state);
