@@ -78,6 +78,7 @@ import {
 } from "./elicitation-handler.ts";
 import { attachTaskSession, type RawRequestChannel } from "./mcp-tasks.ts";
 import type { TaskEnabledSession } from "@modelcontextprotocol/ext-tasks/client";
+import type { Skill } from "@modelcontextprotocol/client/ext/skills";
 import {
   interpolateEnvVars,
   expandHomePath,
@@ -232,6 +233,11 @@ export interface ServerConnection {
   prompts: McpPrompt[];
   /** True when prompts were advertised but prompts/list failed. */
   promptDiscoveryFailed?: boolean;
+  /** Skills listed at connect; absent when the server doesn't declare io.modelcontextprotocol/skills. */
+  skills?: Skill[];
+  skillListHints?: { ttlMs?: number; cacheScope?: "public" | "private" };
+  /** True when skills were declared but skills/list failed. */
+  skillDiscoveryFailed?: boolean;
   instructions?: string;
   lastUsedAt: number;
   inFlight: number;
@@ -1351,12 +1357,13 @@ export class McpServerManager {
         this.metadataListChangedListener?.(name, "remote-close");
       };
 
-      // Discover tools, resources, and prompts. Resource and prompt listing is
+      // Discover tools, resources, prompts, and skills. All but tools are
       // optional: only servers advertising the capability are queried.
-      const [toolResult, resources, promptResult] = await Promise.all([
+      const [toolResult, resources, promptResult, skillResult] = await Promise.all([
         this.fetchAllTools(client, requestOptions),
         this.fetchAllResources(client, requestOptions),
         this.fetchAllPrompts(client, requestOptions),
+        this.fetchAllSkills(client, requestOptions),
       ]);
       if (connection.status !== "connected") {
         throw new Error(`MCP connection for ${name} closed during metadata discovery`);
@@ -1367,6 +1374,7 @@ export class McpServerManager {
       connection.resourceDiscoveryFailed = resources.failed;
       connection.prompts = promptResult.prompts;
       connection.promptDiscoveryFailed = promptResult.failed;
+      if (skillResult) Object.assign(connection, skillResult);
 
       if (definition.tasks !== false) {
         try {
@@ -2009,6 +2017,27 @@ export class McpServerManager {
       const message = error instanceof Error ? error.message : String(error);
       logger.debug(`MCP: prompts/list failed: ${message}`);
       return { prompts: [], failed: true };
+    }
+  }
+
+  private async fetchAllSkills(
+    client: Client,
+    requestOptions?: RequestOptions,
+  ): Promise<Pick<ServerConnection, "skills" | "skillListHints" | "skillDiscoveryFailed"> | undefined> {
+    // The SDK's skills module is loaded only for a server that declares the extension.
+    if (client.getServerCapabilities?.()?.extensions?.["io.modelcontextprotocol/skills"] === undefined) return undefined;
+    try {
+      const { SkillsClient } = await import("@modelcontextprotocol/client/ext/skills");
+      const skills = new SkillsClient(client, { skipInvalid: true });
+      if (!skills.supported) return undefined;
+      const { skills: listed, ttlMs, cacheScope } = await skills.list(undefined, requestOptions);
+      const skillListHints = { ...(ttlMs !== undefined ? { ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) };
+      return { skills: listed, skillListHints, skillDiscoveryFailed: false };
+    } catch (error) {
+      if (requestOptions?.signal?.aborted) throwIfAborted(requestOptions.signal);
+      // A failed or timed-out skills listing never fails the connect.
+      logger.debug(`MCP: skills/list failed: ${error instanceof Error ? error.message : String(error)}`);
+      return { skills: [], skillDiscoveryFailed: true };
     }
   }
 

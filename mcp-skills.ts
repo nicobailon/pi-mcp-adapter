@@ -2,8 +2,10 @@ import { formatSize, truncateHead, type AgentToolResult, type ExtensionContext }
 import { SKILL_LIMITS, SkillsClient, SkillVerificationError, type Skill, type SkillFile } from "@modelcontextprotocol/client/ext/skills";
 import { computeServerHash } from "./metadata-cache.ts";
 import { resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
+import { updateMetadataCache } from "./init.ts";
 import { unconnectedServerResult } from "./proxy-modes.ts";
 import { isAbortError } from "./runtime-owner.ts";
+import { loadSkillHint, quote, skillLines, tagged } from "./skill-text.ts";
 import type { McpExtensionState } from "./state.ts";
 import { isServerDisabled } from "./types.ts";
 import { sanitizeTerminalText } from "./utils.ts";
@@ -11,7 +13,6 @@ import { sanitizeTerminalText } from "./utils.ts";
 const MAX_KEPT_SKILLS = 64;
 const MAX_DIALOG_FILES = 20;
 const MAX_BLOCK_FILES = 100;
-const MAX_QUOTED = 200;
 
 export interface SkillCommandRuntime {
   ui: ExtensionContext["ui"] | undefined;
@@ -136,11 +137,14 @@ export async function executeSkillAction(
 }
 
 async function listSkills(state: McpExtensionState, serverName: string, skills: SkillsClient, options: RequestOptions): Promise<SkillToolResult> {
-  const { skills: listed, invalid } = await skills.list(undefined, options);
-  const named = new Map<string, number>();
-  for (const { frontmatter: { name } } of listed) named.set(name, (named.get(name) ?? 0) + 1);
-  // One line per skill. A name two entries share is shown with each URI, the only thing that tells them apart.
-  const lines = listed.map(({ uri, frontmatter: { name, description } }) => `- ${oneLine(name)}${named.get(name)! > 1 ? ` (${oneLine(uri)})` : ""}: ${oneLine(description)}`);
+  const { skills: listed, invalid, ttlMs, cacheScope } = await skills.list(undefined, options);
+  const connection = state.manager.getConnection(serverName);
+  if (connection?.status === "connected") {
+    // What mcp({ server }), mcp({}) and completions show, and the cache, follow this listing.
+    Object.assign(connection, { skills: listed, skillListHints: { ...(ttlMs !== undefined ? { ttlMs } : {}), ...(cacheScope !== undefined ? { cacheScope } : {}) }, skillDiscoveryFailed: false });
+    updateMetadataCache(state, serverName);
+  }
+  const lines = skillLines(listed.map(({ uri, frontmatter: { name, description } }) => ({ uri, name, description })));
   const guard = resolveMcpOutputGuardOptions(state.config.settings);
   const cut = guard.enabled ? truncateHead(lines.join("\n"), { maxBytes: guard.maxBytes!, maxLines: guard.maxLines! }) : undefined;
   const shown = cut?.truncated ? cut.outputLines : lines.length;
@@ -151,7 +155,7 @@ async function listSkills(state: McpExtensionState, serverName: string, skills: 
     ...(listed.length === 0 ? [] : [
       tagged("mcp-skills", `<mcp-skills server=${JSON.stringify(serverName)}>\n${cut?.truncated ? cut.content : lines.join("\n")}`),
       ...(shown < listed.length ? [`[${shown} of ${listed.length} skills shown, cut by the MCP output limit.]`] : []),
-      `Only the user can load a skill: ask them to run /mcp-skill ${serverName} <skill name or URI>.`,
+      loadSkillHint(serverName),
     ]),
     ...(invalid.length > 0 ? [`Invalid entries left out: ${invalid.length}.`] : []),
   ].join("\n");
@@ -230,18 +234,6 @@ class SkillRefusal extends Error {
     super(message);
     this.code = code;
   }
-}
-
-// Server text reaches the model inside a tag that names the server, or through this: quoted, on one line, without control
-// characters, and cut, so it can't add lines or speak as the adapter. A value the caller passed is quoted the same way,
-// because the model may have copied it from server text.
-function quote(value: string): string {
-  return JSON.stringify(oneLine(value));
-}
-
-function oneLine(value: string): string {
-  const line = value.replace(/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
-  return line.length > MAX_QUOTED ? `${line.slice(0, MAX_QUOTED)}…` : line;
 }
 
 function askToLoad(serverName: string, skill: string, again = ""): string {
@@ -333,10 +325,4 @@ function skillBlock(state: McpExtensionState, serverName: string, entry: Skill, 
     ...(cut?.truncated ? ["", `[The skill was cut to ${formatSize(cut.outputBytes)} of ${formatSize(cut.totalBytes)} by the MCP output limit.]`] : []),
   ].join("\n");
   return tagged("mcp-skill", content);
-}
-
-// Nothing the server wrote, its URI included, may close the tag and pose as text outside it. Escaping every
-// `</mcp-skill` also covers `</mcp-skill-file` and `</mcp-skills`.
-function tagged(tag: "mcp-skill" | "mcp-skill-file" | "mcp-skills", content: string): string {
-  return `${content.replace(/<\s*\/\s*mcp-skill/gi, "<\\/mcp-skill")}\n</${tag}>`;
 }

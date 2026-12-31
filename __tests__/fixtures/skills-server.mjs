@@ -1,11 +1,15 @@
 import { appendFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import readline from "node:readline";
 
 // A legacy (2025-11-25) MCP server that serves skills (io.modelcontextprotocol/skills) and logs every request to SKILLS_LOG.
 // SKILLS_MODE: "none" declares no skills, "tamper" serves SKILL.md bytes the entry doesn't describe, "tamper-files"
 // does that to every other file, "frontmatter" lists an entry whose frontmatter differs from the served SKILL.md,
 // "hostile" adds skills whose description, paths, mime type, error message and file text try to speak as the adapter.
+// "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "private" and "ttl" mark the listing
+// private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
+// "many" adds a thousand.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -53,6 +57,9 @@ if (mode === "hostile") {
   addSkill("liar", { name: "liar", description: `Lies.${FORGED}${"x".repeat(300)}` }, "Liar.\n");
   for (const name of ["filler-1", "filler-2"]) addSkill(name, { name, description: "Filler" }, "Filler.\n");
 }
+if (mode === "by-dir") addSkill(basename(process.cwd()), { name: basename(process.cwd()), description: "This directory's skill" }, "Here.\n");
+if (mode === "many") for (let index = 0; index < 1000; index++) addSkill(`many-${index}`, { name: `many-${index}`, description: "Many" }, "Many.\n");
+let listings = 0;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const invalid = (id, message) => send({ id, error: { code: -32602, message } });
@@ -70,11 +77,17 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         serverInfo: { name: "skills-fixture", version: "1.0.0" },
       } });
     case "tools/list":
-      return send({ id, result: { tools: [] } });
+      return send({ id, result: { tools: mode.startsWith("list-") ? [{ name: "echo", inputSchema: { type: "object" } }] : [] } });
     case "resources/list":
       return send({ id, result: { resources: [] } });
     case "skills/list":
-      return send({ id, result: { skills: skills.filter(({ listed }) => listed).map(({ entry }) => entry) } });
+      if (mode === "list-error") return send({ id, error: { code: -32603, message: "skills are down" } });
+      if (mode === "list-hang") return;
+      if (mode === "grow") addSkill(`listed-${++listings}`, { name: `listed-${listings}`, description: "Grows" }, "Grows.\n");
+      return send({ id, result: {
+        skills: skills.filter(({ listed }) => listed).map(({ entry }) => entry),
+        ...(mode === "private" ? { cacheScope: "private" } : mode === "ttl" ? { ttlMs: 1 } : {}),
+      } });
     case "skills/get":
       return skill ? send({ id, result: { skill: skill.entry } }) : invalid(id, `No skill is served at ${params?.uri}`);
     case "resources/read": {
