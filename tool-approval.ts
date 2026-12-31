@@ -8,7 +8,7 @@ import {
   getToolApprovalIdentity,
   rememberSkillRead,
   rememberToolApproval,
-  skillServersAskingToRead,
+  skillReadsToAllow,
 } from "./session-approvals.ts";
 import {
   getToolNameCandidates,
@@ -227,11 +227,12 @@ const openSkillReadDialogs = new WeakMap<Set<string>, Map<string, Promise<boolea
  */
 async function ensureSkillReadAllowed(state: McpExtensionState, serverName: string, uri: string, callSignal: AbortSignal | undefined): Promise<ToolCallApprovalResult> {
   for (;;) {
-    const skillServers = skillServersAskingToRead(state, serverName);
-    if (skillServers.length === 0) return { ok: true };
+    const asked = skillReadsToAllow(state, serverName);
+    if (asked.length === 0) return { ok: true };
     if (!state.ui) return { ok: false, reason: "approval_required_headless" };
     const grants = state.approvedSkillReads ??= new Set();
     const signal = combineAbortSignals(state.owner?.signal, callSignal);
+    const skillServers = asked.map(read => read.skillServerName);
     const refused: ToolCallApprovalResult = { ok: false, reason: "denied",
       denyReason: `The user did not allow reading resources of MCP server "${serverName}" while a skill from ${serverList(skillServers)} is loaded.` };
     const dialogs = openSkillReadDialogs.get(grants) ?? new Map<string, Promise<boolean>>();
@@ -255,11 +256,12 @@ async function ensureSkillReadAllowed(state: McpExtensionState, serverName: stri
       signal?.throwIfAborted();
       // A dialog opened on another branch or before a session switch grants nothing.
       if (choice !== "Allow for this session" || state.approvedSkillReads !== grants) return false;
-      for (const skillServer of skillServers) rememberSkillRead(state, skillServer, serverName);
+      for (const read of asked) rememberSkillRead(state, read);
       return true;
     }).finally(() => dialogs.delete(serverName));
     dialogs.set(serverName, dialog);
-    return await dialog ? { ok: true } : refused;
+    // After a yes the loop checks again: a server replaced while the dialog was open needs its own yes.
+    if (!await dialog) return refused;
   }
 }
 
