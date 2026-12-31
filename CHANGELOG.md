@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `requestHeadersCommand` now fills in environment variables such as `${HOME}` in its `args`. Before, each one became empty, so `bash ${HOME}/bin/headers.sh` ran `bash /bin/headers.sh` and failed. Thanks to [@wayne930242](https://github.com/wayne930242) for [#985](https://github.com/nicobailon/pi-mcp-adapter/issues/985) and [@Shallow-dusty](https://github.com/Shallow-dusty) for [#994](https://github.com/nicobailon/pi-mcp-adapter/pull/994).
 - The package now typechecks against Pi TUI 1.6 and later, whose render functions return read-only lines. Before, the MCP panels and tool result rendering failed with TS4104. Thanks to [@Pythonpa](https://github.com/Pythonpa) for [#967](https://github.com/nicobailon/pi-mcp-adapter/issues/967) and [@Yang-on-main](https://github.com/Yang-on-main) for [#973](https://github.com/nicobailon/pi-mcp-adapter/pull/973).
 - When your `BROWSER` variable names a browser that isn't running yet, signing in to a server or opening an MCP App no longer waits until you quit that browser, and switching or reloading the Pi session no longer closes it.
 - When a server changes a prompt's arguments, the next time you run that prompt as a slash command it uses the new arguments. Before, that run could put your values under the old argument names, or let you leave out a newly required argument without an error. Thanks to [@feiiiiii5](https://github.com/feiiiiii5) for [#938](https://github.com/nicobailon/pi-mcp-adapter/pull/938).
