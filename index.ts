@@ -37,6 +37,10 @@ import { createRetryableLoader } from "./lazy-loader.ts";
 import { toToolParameters } from "./tool-parameters.ts";
 import { readPanelOpenKeys } from "./panel-keys.ts";
 import { getAgentPath } from "./agent-dir.ts";
+// Loaded with index.ts, not on demand: session_start imports pi-builtin-mcp.ts in the background
+// while it imports pi-signin-import.ts, and both need this module. Pi's extension loader (jiti)
+// hands the second importer a module that is still loading, before its own imports are set (#1010).
+import "./onboarding-state.ts";
 import { routeSdkWarningsToLog } from "./sdk-warnings.ts";
 import { showUpgradeNotice } from "./upgrade-notice.ts";
 
