@@ -1,0 +1,73 @@
+import { interpolateEnvVars } from "./utils.ts";
+
+/** Keywords that can add, require, or condition a property outside the top-level `properties`/`required`. */
+const COMPOSITION_KEYWORDS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentRequired", "dependentSchemas", "dependencies"];
+
+export type ToolArgumentBinding =
+  | { ok: true; schema: unknown; bound: Record<string, unknown> }
+  | { ok: false; reason: string };
+
+/**
+ * Applies a server's `toolArguments` to one tool's input schema. `schema` is what the model sees:
+ * the input schema without the bound properties. `bound` holds the values every call sends, only
+ * for keys this tool declares, so a tool that doesn't take the key isn't sent it. When a bound
+ * key is also used by a composed or conditional part of the schema, the projected schema could
+ * not accept the call, so the binding is refused and the caller keeps the raw schema.
+ */
+export function bindToolArguments(
+  inputSchema: unknown,
+  toolArguments: Record<string, unknown> | undefined,
+  environment: NodeJS.ProcessEnv = process.env,
+): ToolArgumentBinding {
+  const keys = Object.keys(toolArguments ?? {});
+  if (!toolArguments || keys.length === 0 || !isRecord(inputSchema)) return { ok: true, schema: inputSchema, bound: {} };
+
+  // A `$ref` can point at a definition that uses the key, so definitions are checked once one appears.
+  const composed = COMPOSITION_KEYWORDS.filter((keyword) => keyword in inputSchema).map((keyword) => inputSchema[keyword]);
+  const usesRef = "$ref" in inputSchema || composed.some(containsRef);
+  const checked = usesRef ? [...composed, inputSchema.$defs, inputSchema.definitions] : composed;
+  const conflict = keys.find((key) => checked.some((node) => mentions(node, key)));
+  if (conflict !== undefined) {
+    return { ok: false, reason: `the input schema uses "${conflict}" in a composed or conditional part, so it cannot be bound` };
+  }
+
+  const properties = isRecord(inputSchema.properties) ? inputSchema.properties : {};
+  const required = Array.isArray(inputSchema.required) ? inputSchema.required : [];
+  const applicable = keys.filter((key) => Object.hasOwn(properties, key) || required.includes(key));
+  if (applicable.length === 0) return { ok: true, schema: inputSchema, bound: {} };
+
+  const projected: Record<string, unknown> = { ...inputSchema };
+  if (isRecord(inputSchema.properties)) {
+    projected.properties = Object.fromEntries(Object.entries(properties).filter(([key]) => !applicable.includes(key)));
+  }
+  if (Array.isArray(inputSchema.required)) {
+    projected.required = required.filter((key) => !applicable.includes(key));
+  }
+  const bound = Object.fromEntries(applicable.map((key) => {
+    const value = toolArguments[key];
+    return [key, typeof value === "string" ? interpolateEnvVars(value, environment) : value];
+  }));
+  return { ok: true, schema: projected, bound };
+}
+
+/** The arguments a call sends: the caller's, with bound values winning. */
+export function withBoundArguments(args: Record<string, unknown>, bound: Record<string, unknown>): Record<string, unknown> {
+  return Object.keys(bound).length === 0 ? args : { ...args, ...bound };
+}
+
+/** Whether `node` names `key` anywhere: as an object key (properties, dependencies) or an array entry (required). */
+function mentions(node: unknown, key: string): boolean {
+  if (Array.isArray(node)) return node.some((item) => item === key || mentions(item, key));
+  if (!isRecord(node)) return false;
+  return Object.hasOwn(node, key) || Object.values(node).some((value) => mentions(value, key));
+}
+
+function containsRef(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(containsRef);
+  if (!isRecord(node)) return false;
+  return "$ref" in node || Object.values(node).some(containsRef);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

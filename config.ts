@@ -1613,13 +1613,19 @@ function toServerEntries(servers: unknown): Record<string, ServerEntry> {
         continue;
       }
     }
+    let server = entry;
     if (entry.description !== undefined && typeof entry.description !== "string") {
       console.warn(`Ignoring invalid description for MCP server "${name}": expected a string`);
-      const { description: _description, ...rest } = entry;
-      entries[name] = rest;
-      continue;
+      const { description: _description, ...rest } = server;
+      server = rest;
     }
-    entries[name] = entry;
+    const toolArguments: unknown = entry.toolArguments;
+    if (toolArguments !== undefined && (!isRecord(toolArguments) || Object.hasOwn(toolArguments, ""))) {
+      console.warn(`Ignoring invalid toolArguments for MCP server "${name}": expected an object of argument names and values`);
+      const { toolArguments: _toolArguments, ...rest } = server;
+      server = rest;
+    }
+    entries[name] = server;
   }
   return entries;
 }

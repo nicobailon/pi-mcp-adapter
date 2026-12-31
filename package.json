@@ -95,6 +95,7 @@
     "output-shape.ts",
     "search-ranking.ts",
     "tool-approval.ts",
+    "tool-arguments.ts",
     "tool-parameters.ts",
     "host-managed.ts",
     "session-approvals.ts",

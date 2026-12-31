@@ -2675,6 +2675,29 @@ describe("settings.exposeResources", () => {
   });
 });
 
+describe("server toolArguments", () => {
+  it("keeps an object of argument values and drops anything else with a warning", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pi-mcp-tool-arguments-"));
+    const configPath = join(root, "config.json");
+    writeJson(configPath, {
+      mcpServers: {
+        atlassian: { url: "https://mcp.example.test/mcp", toolArguments: { cloudId: "${CLOUD_ID}", limit: 5 } },
+        list: { command: "node", toolArguments: ["cloudId"] },
+        blank: { command: "node", toolArguments: { "": "x" } },
+      },
+    });
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { loadMcpConfig } = await import("../config.ts");
+    const cfg = loadMcpConfig(configPath, root);
+    expect(cfg.mcpServers.atlassian?.toolArguments).toEqual({ cloudId: "${CLOUD_ID}", limit: 5 });
+    expect(cfg.mcpServers.list).toEqual({ command: "node" });
+    expect(cfg.mcpServers.blank).toEqual({ command: "node" });
+    expect(warning).toHaveBeenCalledWith('Ignoring invalid toolArguments for MCP server "list": expected an object of argument names and values');
+    warning.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
 describe("server description", () => {
   it("keeps a string description and drops a non-string one with a warning", async () => {
     const root = mkdtempSync(join(tmpdir(), "pi-mcp-description-"));
