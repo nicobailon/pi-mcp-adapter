@@ -5,6 +5,7 @@ import { resolveMcpOutputGuardOptions } from "./mcp-output-guard.ts";
 import { updateMetadataCache } from "./init.ts";
 import { unconnectedServerResult } from "./proxy-modes.ts";
 import { isAbortError } from "./runtime-owner.ts";
+import { rememberSkillServer } from "./session-approvals.ts";
 import { loadSkillHint, quote, skillLines, tagged } from "./skill-text.ts";
 import type { McpExtensionState } from "./state.ts";
 import { isServerDisabled } from "./types.ts";
@@ -301,6 +302,7 @@ function keepEntry(state: McpExtensionState, serverName: string, entry: Skill): 
   kept.delete(key);
   kept.set(key, { serverName, entry, configHash: computeServerHash(state.config.mcpServers[serverName]!) });
   if (kept.size > MAX_KEPT_SKILLS) kept.delete(kept.keys().next().value!);
+  rememberSkillServer(state, serverName);
 }
 
 function skillBlock(state: McpExtensionState, serverName: string, entry: Skill, body: string): string {
