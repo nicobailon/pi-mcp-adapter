@@ -4,7 +4,6 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { loadMetadataCache, saveMetadataCache, type ServerCacheEntry } from "../metadata-cache.ts";
 
 describe("metadata cache instructions", () => {
@@ -80,11 +79,12 @@ describe("metadata cache instructions", () => {
       process.stdin.once("data", () => {
         for (let index = 0; index < 100; index += 1) {
           saveMetadataCache({ version: 1, servers: { [process.argv[2] + index]: { configHash: "hash", tools: [], resources: [], cachedAt: 1 } } });
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); // lets the other process take its turn
         }
         process.exit(0);
       });`;
-    const modulePath = fileURLToPath(new URL("../metadata-cache.ts", import.meta.url));
-    const writers = ["a", "b"].map(id => spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", saves, modulePath, id], {
+    const moduleUrl = new URL("../metadata-cache.ts", import.meta.url).href;
+    const writers = ["a", "b"].map(id => spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", saves, moduleUrl, id], {
       env: { ...process.env, PI_CODING_AGENT_DIR: dir },
       stdio: ["pipe", "pipe", "inherit"],
     }));

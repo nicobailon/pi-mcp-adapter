@@ -189,7 +189,7 @@ function updateMetadataCacheFile(sessionDirectory, update) {
                 rmdirSync(lockPath);
             }
             catch {
-                // Another process took it over as stale.
+                // Already removed as stale.
             }
         }
     }

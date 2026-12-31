@@ -218,7 +218,7 @@ function updateMetadataCacheFile(
       try {
         rmdirSync(lockPath);
       } catch {
-        // Another process took it over as stale.
+        // Already removed as stale.
       }
     }
   }
