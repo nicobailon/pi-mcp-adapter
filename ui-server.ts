@@ -493,10 +493,10 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
             };
           }) : []),
         ]);
+        // In flight from here so an idle check cannot close the server while the approval dialog is open.
+        options.manager.touch(options.serverName);
+        const release = options.manager.startInFlight(options.serverName);
         try {
-          // In flight from here so an idle check cannot close the server while the approval dialog is open.
-          options.manager.touch(options.serverName);
-          options.manager.incrementInFlight(options.serverName);
           const approval = options.state
             ? await ensureToolCallApproved(
                 options.state,
@@ -550,7 +550,7 @@ export async function startUiServer(options: UiServerOptions): Promise<UiServerH
             : await callTool(connection);
           sendJson(res, 200, { ok: true, result });
         } finally {
-          options.manager.decrementInFlight(options.serverName);
+          release();
           options.manager.touch(options.serverName);
         }
         return;

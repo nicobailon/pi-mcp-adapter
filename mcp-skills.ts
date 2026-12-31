@@ -43,7 +43,7 @@ export async function loadSkillForCommand(state: McpExtensionState, args: string
   }
   const skills = skillsOf(state, serverName);
 
-  state.manager.incrementInFlight(serverName);
+  const release = state.manager.startInFlight(serverName);
   try {
     const options = state.manager.getRequestOptions(serverName, runtime.signal);
     const uri = ref.includes(":") ? ref : await resolveSkillName(skills, serverName, ref, options);
@@ -71,7 +71,7 @@ export async function loadSkillForCommand(state: McpExtensionState, args: string
     const block = skillBlock(state, serverName, entry, file.body ?? file.text ?? "");
     return request ? `${block}\n\n${request}` : block;
   } finally {
-    state.manager.decrementInFlight(serverName);
+    release();
     state.manager.touch(serverName);
   }
 }
@@ -118,14 +118,14 @@ export async function executeSkillAction(
     }
     if (!await runtime.lazyConnect(state, serverName, runtime.signal)) return unconnectedServerResult(state, "skill", serverName);
     const skills = skillsOf(state, serverName);
-    state.manager.incrementInFlight(serverName);
+    const release = state.manager.startInFlight(serverName);
     try {
       const options = state.manager.getRequestOptions(serverName, runtime.signal);
       return entry
         ? await readSkillFile(state, serverName, skills, entry, skill!, file as string, offset, options)
         : await listSkills(state, serverName, skills, options);
     } finally {
-      state.manager.decrementInFlight(serverName);
+      release();
       state.manager.touch(serverName);
     }
   } catch (error) {

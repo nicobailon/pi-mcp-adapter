@@ -649,8 +649,7 @@ describe("lazy-keep-alive lifecycle", () => {
       }),
       isIdle: vi.fn(() => false),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     };
     const state = {

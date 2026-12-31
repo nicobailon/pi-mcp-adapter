@@ -103,8 +103,7 @@ describe("UiServer /proxy/tools/call session recovery", () => {
       getConnection: vi.fn(() => stale),
       reconnect: vi.fn(async () => fresh),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => ({ timeout: 4321 })),
     } as unknown as McpServerManager;
 
@@ -156,8 +155,7 @@ describe("UiServer /proxy/tools/call session recovery", () => {
       getConnection: vi.fn(() => stale),
       reconnect: vi.fn(async () => needsAuth),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     } as unknown as McpServerManager;
 
@@ -209,8 +207,7 @@ describe("UiServer /proxy/tools/call session recovery", () => {
       getConnection: vi.fn(() => stale),
       reconnect: vi.fn(async () => needsAuth),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     } as unknown as McpServerManager;
     const onNeedsAuth = vi.fn(async () => fresh);
@@ -251,8 +248,7 @@ describe("UiServer /proxy/tools/call session recovery", () => {
       getConnection: vi.fn(() => stale),
       reconnect: vi.fn(),
       touch: vi.fn(),
-      incrementInFlight: vi.fn(),
-      decrementInFlight: vi.fn(),
+      startInFlight: vi.fn(() => () => {}),
       getRequestOptions: vi.fn(() => undefined),
     } as unknown as McpServerManager;
 

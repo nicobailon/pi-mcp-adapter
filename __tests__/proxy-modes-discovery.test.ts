@@ -480,8 +480,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: (server: string) => ({ status: "connected", client: server === "my server" ? { callTool: firstCall } : { callTool: secondCall } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -508,8 +507,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -537,8 +535,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -580,8 +577,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -641,8 +637,7 @@ describe("proxy discovery", () => {
         }),
         getRequestOptions: () => undefined,
         touch: vi.fn(),
-        incrementInFlight: vi.fn(),
-        decrementInFlight: vi.fn(),
+        startInFlight: vi.fn(() => () => {}),
       },
       failureTracker: new Map(),
       completedUiSessions: [],
@@ -667,8 +662,7 @@ describe("proxy discovery", () => {
         getConnection: () => ({ status: "connected", client: { callTool: exactCall } }),
         getRequestOptions: () => undefined,
         touch: vi.fn(),
-        incrementInFlight: vi.fn(),
-        decrementInFlight: vi.fn(),
+        startInFlight: vi.fn(() => () => {}),
       },
       failureTracker: new Map(),
       completedUiSessions: [],
@@ -726,8 +720,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -756,8 +749,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -831,8 +823,7 @@ describe("proxy discovery", () => {
       manager: {
         getConnection: () => ({ status: "connected", client: { callTool } }),
         touch: () => {},
-        incrementInFlight: () => {},
-        decrementInFlight: () => {},
+        startInFlight: () => () => {},
         getRequestOptions: () => undefined,
       },
       failureTracker: new Map(),
@@ -864,8 +855,7 @@ describe("proxy discovery", () => {
   it("holds the server in flight while the hand-off runs", async () => {
     const state = connectedState(vi.fn());
     let inFlight = 0;
-    state.manager.incrementInFlight = () => { inFlight += 1; };
-    state.manager.decrementInFlight = () => { inFlight -= 1; };
+    state.manager.startInFlight = () => { inFlight += 1; return () => { inFlight -= 1; }; };
     const handOff = vi.fn(async () => {
       expect(inFlight).toBe(1);
       throw new Error("nested call aborted");

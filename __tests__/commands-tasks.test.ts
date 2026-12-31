@@ -22,13 +22,14 @@ function runningTask() {
 
 function setup() {
   const sendMessage = vi.fn();
-  const tasks = new BackgroundTaskRegistry({ decrementInFlight: vi.fn(), touch: vi.fn() }, sendMessage, new AbortController().signal);
+  const tasks = new BackgroundTaskRegistry({ touch: vi.fn() }, sendMessage, new AbortController().signal);
   const notify = vi.fn();
   const ctx = { hasUI: true, ui: { notify } } as any;
   return { state: { backgroundTasks: tasks } as any, tasks, sendMessage, notify, ctx };
 }
 
 const callSite = {
+  release: () => {},
   render: async () => ({ content: [], details: {} }),
   guard: async (text: string) => ({ content: [{ type: "text" as const, text }], details: {} }),
 };
