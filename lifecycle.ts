@@ -429,7 +429,9 @@ export class McpLifecycleManager {
     this.removeHealthAbortListener = undefined;
     await this.activeHealthCheck;
     this.activeHealthCheck = undefined;
-    await this.activeConvergence;
+    // A failed pass must not keep the other servers connected. Its callers
+    // stay quiet once shutdown starts, so shutdown still reports its error.
+    const passFailure = await this.activeConvergence?.then(() => undefined, (error: unknown) => ({ error }));
     this.activeConvergence = undefined;
     this.onReconnect = undefined;
     this.onReconnectFailure = undefined;
@@ -439,8 +441,14 @@ export class McpLifecycleManager {
     this.retryStates.clear();
     this.pendingMetadataPublications.clear();
     if (typeof this.manager.closeAll === "function") {
-      await this.manager.closeAll();
+      try {
+        await this.manager.closeAll();
+      } catch (error) {
+        if (!passFailure) throw error;
+        throw new AggregateError([passFailure.error, error], "MCP shutdown failed");
+      }
     }
+    if (passFailure) throw passFailure.error;
   }
 }
 
