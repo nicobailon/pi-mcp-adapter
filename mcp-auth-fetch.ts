@@ -62,10 +62,10 @@ type SharedRefresh = {
 const sharedRefreshes = new Map<string, SharedRefresh>()
 
 function refreshKey(url: URL, init: RequestInit | undefined, headers: Headers): string | undefined {
-  if (init?.method?.toUpperCase() !== "POST") return undefined
-  const body = init.body instanceof URLSearchParams ? init.body
-    : typeof init.body === "string" ? new URLSearchParams(init.body) : undefined
-  if (body?.get("grant_type") !== "refresh_token" || !body.has("refresh_token")) return undefined
+  // Every MCP request passes here with a JSON string, so only the SDK's form bodies are looked into.
+  const body = init?.body
+  if (init?.method?.toUpperCase() !== "POST" || !(body instanceof URLSearchParams)) return undefined
+  if (body.get("grant_type") !== "refresh_token" || !body.has("refresh_token")) return undefined
   // The body holds the refresh token and client, the header a client secret:
   // keep only a digest of them.
   return createHash("sha256")

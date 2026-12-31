@@ -40,11 +40,11 @@ function resolveOAuthRequestTimeoutMs() {
 // refreshes of the same credential in this process send one token request.
 const sharedRefreshes = new Map();
 function refreshKey(url, init, headers) {
-    if (init?.method?.toUpperCase() !== "POST")
+    // Every MCP request passes here with a JSON string, so only the SDK's form bodies are looked into.
+    const body = init?.body;
+    if (init?.method?.toUpperCase() !== "POST" || !(body instanceof URLSearchParams))
         return undefined;
-    const body = init.body instanceof URLSearchParams ? init.body
-        : typeof init.body === "string" ? new URLSearchParams(init.body) : undefined;
-    if (body?.get("grant_type") !== "refresh_token" || !body.has("refresh_token"))
+    if (body.get("grant_type") !== "refresh_token" || !body.has("refresh_token"))
         return undefined;
     // The body holds the refresh token and client, the header a client secret:
     // keep only a digest of them.
