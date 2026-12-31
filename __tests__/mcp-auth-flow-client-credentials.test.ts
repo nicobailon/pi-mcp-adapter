@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -360,6 +360,35 @@ describe("mcp-auth-flow explicit auth", () => {
     expect(deactivateCalls).toBe(1);
     await shutdownOAuth(runtime);
     expect(deactivateCalls).toBe(1);
+  });
+
+  it("runs clientSecret and header commands in the session directory", async () => {
+    const sessionDir = mkdtempSync(join(tmpdir(), "pi-mcp-session-"));
+    writeFileSync(join(sessionDir, ".token"), "session-token\n");
+    const command = `!node -e "process.stdout.write(require('fs').readFileSync('.token','utf8').trim())"`;
+    let clientSecret: string | undefined;
+    mocks.sdkAuth.mockImplementationOnce(async (provider, options) => {
+      clientSecret = (await provider.clientInformation())?.client_secret;
+      await options.fetchFn("https://api.example.com/mcp");
+      return "AUTHORIZED";
+    });
+    const { authenticate, createOAuthRuntime, shutdownOAuth } = await import("../mcp-auth-flow.ts");
+    const runtime = createOAuthRuntime();
+
+    try {
+      await expect(authenticate("svc", "https://api.example.com/mcp", {
+        url: "https://api.example.com/mcp",
+        auth: "oauth",
+        headers: { "X-Org": command },
+        oauth: { grantType: "client_credentials", clientId: "service-client", clientSecret: command },
+      }, { runtime, cwd: sessionDir })).resolves.toBe("authenticated");
+    } finally {
+      await shutdownOAuth(runtime);
+      rmSync(sessionDir, { recursive: true, force: true });
+    }
+
+    expect(clientSecret).toBe("session-token");
+    expect(new Headers(mocks.fetch.mock.calls.at(-1)![1].headers).get("x-org")).toBe("session-token");
   });
 
   it("fences delayed client_credentials registration after credential removal", async () => {

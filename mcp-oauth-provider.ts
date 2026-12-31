@@ -141,6 +141,8 @@ export interface McpOAuthConfig {
   logoUri?: string
   authServerMetadataUrl?: string
   skipIssuerMetadataValidation?: boolean
+  /** The Pi session directory a `!command` clientSecret runs in. */
+  commandCwd?: string
 }
 
 const reservedAuthorizationParams = new Set([
@@ -427,7 +429,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
       return {
         client_id: this.config.clientId,
         client_secret: typeof clientSecret === "object"
-          ? resolveCommandSecret(clientSecret.expression, `MCP server "${this.serverName}" OAuth clientSecret`)
+          ? resolveCommandSecret(
+            clientSecret.expression,
+            `MCP server "${this.serverName}" OAuth clientSecret`,
+            this.config.commandCwd,
+          )
           : clientSecret,
         ...(issuer !== undefined ? { issuer } : {}),
       } as IssuerBoundClientInformation

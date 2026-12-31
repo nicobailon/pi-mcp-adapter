@@ -23,12 +23,15 @@ export declare function interpolateEnvRecord(values: Record<string, string> | un
  * platform default shell.
  */
 export declare function getWindowsCommandBash(): string | undefined;
-/** Resolve a secret value, executing only a single leading `!` command marker. */
-export declare function resolveCommandSecret(value: string, context: string): string;
-export declare function resolveCommandSecret(value: undefined, context: string): undefined;
-export declare function resolveCommandSecret(value: string | undefined, context: string): string | undefined;
+/**
+ * Resolve a secret value, executing only a single leading `!` command marker.
+ * `cwd` is the Pi session directory, so a relative path in the command reads the session's project.
+ */
+export declare function resolveCommandSecret(value: string, context: string, cwd?: string): string;
+export declare function resolveCommandSecret(value: undefined, context: string, cwd?: string): undefined;
+export declare function resolveCommandSecret(value: string | undefined, context: string, cwd?: string): string | undefined;
 /** Resolve command markers in a configured record without mutating the input. */
-export declare function resolveCommandSecretsRecord(values: Record<string, string> | undefined, context: (key: string) => string): Record<string, string> | undefined;
+export declare function resolveCommandSecretsRecord(values: Record<string, string> | undefined, context: (key: string) => string, cwd?: string): Record<string, string> | undefined;
 export declare function resolveServerUrl(definition: Pick<ServerEntry, "url">, environment?: NodeJS.ProcessEnv): string | undefined;
 export declare function resolveConfigPath(value: string | undefined, environment?: NodeJS.ProcessEnv): string | undefined;
 /** Expand a leading home-directory marker without interpolating environment variables. */
