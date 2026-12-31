@@ -222,7 +222,6 @@ export async function initializeMcp(
   const serverInstructions = new Map<string, string>();
   const failureTracker = new Map<string, number>();
   const failureMessages = new Map<string, string>();
-  const approvedToolCalls = new Map<string, true>();
   const uiResourceHandler = new UiResourceHandler(manager, config);
   let appendEntry: ((customType: string, data?: unknown) => void) | undefined;
   try {
@@ -252,7 +251,7 @@ export async function initializeMcp(
     authStorageOptions,
     failureTracker,
     failureMessages,
-    approvedToolCalls,
+    approvedToolCalls: new Map(),
     blockedProjectServers: trustResult.blockedServers,
     blockedScriptTools: trustResult.blockedScriptTools ?? new Map(),
     ...(loadedConfig !== undefined ? { scriptToolLoadIssues: loadedScriptToolIssues(loadedConfig) } : {}),
