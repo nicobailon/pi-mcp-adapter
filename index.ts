@@ -37,6 +37,10 @@ import { createRetryableLoader } from "./lazy-loader.ts";
 import { toToolParameters } from "./tool-parameters.ts";
 import { readPanelOpenKeys } from "./panel-keys.ts";
 import { getAgentPath } from "./agent-dir.ts";
+// Loaded with index.ts, not on demand: session_start imports pi-builtin-mcp.ts in the background
+// while it imports pi-signin-import.ts, and both need this module. Pi's extension loader (jiti)
+// hands the second importer a module that is still loading, before its own imports are set (#1010).
+import "./onboarding-state.ts";
 import { routeSdkWarningsToLog } from "./sdk-warnings.ts";
 import { showUpgradeNotice } from "./upgrade-notice.ts";
 
@@ -929,9 +933,11 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
         : [];
       if (state) state.scriptToolIssues = scriptToolIssuesOf(state);
     }
+    const skipped: string[] = [];
     const specs: DeferredToolSpec[] = taken
-      ? resolveDeferredToolSpecs(config, cache, { names: taken, directTools: directToolsIgnoringBackoff(config, cache, directSpecs), owners: deferredNameOwners })
+      ? resolveDeferredToolSpecs(config, cache, { names: taken, directTools: directToolsIgnoringBackoff(config, cache, directSpecs), owners: deferredNameOwners, onSkip: (line) => skipped.push(line) })
       : [];
+    deliverDeferredToolSkips(skipped);
     const nextNames = new Set<string>();
     // One map per server, so looking up each spec's cached tool is O(1).
     const toolsByServer = new Map<string, Map<string, CachedTool>>();
@@ -1097,6 +1103,18 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
       deliveredScriptToolIssues.add(issue);
       if (ctx.hasUI) callReentrant(() => ctx.ui.notify(issue, "warning"));
       else console.warn(`MCP: ${issue}`);
+    }
+  }
+
+  // Once per session, like the issues above. Syncs before the session has a context stay quiet; its own sync reports.
+  function deliverDeferredToolSkips(lines: readonly string[]): void {
+    const ctx = sessionCtx;
+    if (!ctx) return;
+    for (const line of lines) {
+      if (deliveredScriptToolIssues.has(line)) continue;
+      deliveredScriptToolIssues.add(line);
+      if (ctx.hasUI) callReentrant(() => ctx.ui.notify(line, "warning"));
+      else console.warn(line);
     }
   }
 
