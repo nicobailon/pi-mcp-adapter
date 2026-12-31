@@ -3,7 +3,7 @@ import { copyToClipboard, type Theme } from "@earendil-works/pi-coding-agent";
 import { createPanelKeys, type PanelKeybindings, type PanelKeys } from "./panel-keys.ts";
 import { createMcpPanelTheme, McpPanelFrame, type McpPanelTheme } from "./mcp-panel-theme.ts";
 import { describeIgnoredSettings, getToolNameCandidates, isServerDisabled, isToolAllowed, resolveToolPrefix } from "./types.ts";
-import type { McpConfig, McpPanelCallbacks, McpPanelResult, ServerEntry, ServerProvenance, ToolPrefix } from "./types.ts";
+import type { CachedSkill, McpConfig, McpPanelCallbacks, McpPanelResult, ServerEntry, ServerProvenance, ToolPrefix } from "./types.ts";
 import { resourceNameToToolName } from "./resource-tools.ts";
 import { sanitizeTerminalText, stripOscSequences } from "./utils.ts";
 import { isServerCacheValid, type MetadataCache, type ServerCacheEntry, type CachedTool } from "./metadata-cache.ts";
@@ -72,6 +72,11 @@ function estimateTokens(tool: CachedTool): number {
 
 type ConnectionStatus = "connected" | "idle" | "failed" | "needs-auth" | "connecting" | "blocked" | "disabled";
 
+type SkillListing = { skills: CachedSkill[]; total: number };
+// `skills` gives the listing the session knows for a server; it is read when the panel opens and after a reconnect.
+type McpPanelOptions = { noticeLines?: string[]; disabledSaveNote?: string; authOnly?: boolean; keybindings?: PanelKeybindings; theme?: Theme;
+  skills?: (serverName: string) => SkillListing | undefined };
+
 interface ToolState {
   name: string;
   description: string;
@@ -83,6 +88,7 @@ interface ToolState {
 interface ServerState {
   name: string;
   summary: string | undefined;
+  skills?: SkillListing | undefined;
   expanded: boolean;
   source: "user" | "project" | "import";
   importKind?: string;
@@ -201,6 +207,9 @@ class McpPanelView implements Component {
           this.addRow(this.renderServerRow(state, server, isCursor), innerWidth);
           if (server.expanded && server.summary) {
             this.addRow(`    ${this.theme.description(sanitizeDisplayText(server.summary))}`, innerWidth);
+          }
+          if (server.expanded && server.skills?.total) {
+            this.addRow(this.renderSkillsRow(server.name, server.skills, innerWidth), innerWidth);
           }
           if (isCursor && server.connectionStatus === "failed" && server.failureMessage) {
             for (const line of this.wrapText(sanitizeDisplayText(server.failureMessage), innerWidth - 6)) {
@@ -385,6 +394,24 @@ class McpPanelView implements Component {
     return `${prefix} ${toggleIcon} ${name}${importLabel}  ${toolInfo}${statusLabel}`;
   }
 
+  // As many names as fit before the load command; a name two skills share is shown once with how many share it.
+  private renderSkillsRow(serverName: string, listing: SkillListing, innerWidth: number): string {
+    const named = new Map<string, number>();
+    for (const { name } of listing.skills) named.set(name, (named.get(name) ?? 0) + 1);
+    const command = `  /mcp-skill ${sanitizeDisplayText(serverName)} <skill>`;
+    const room = innerWidth - 5 - visibleWidth(command);
+    const line = (names: string, more: number) => `Skills: ${names}${more > 0 ? ` and ${more} more` : ""}`;
+    let names = "";
+    let shown = 0;
+    for (const [name, count] of named) {
+      const next = `${names && `${names}, `}${sanitizeDisplayText(name)}${count > 1 ? ` ×${count}` : ""}`;
+      if (visibleWidth(line(next, listing.total - shown - count)) > room) break;
+      names = next;
+      shown += count;
+    }
+    return `    ${this.theme.description(names ? line(names, listing.total - shown) : `Skills: ${listing.total}`)}${this.theme.hint(command)}`;
+  }
+
   private selectedServerHasFailureMessage(state: McpPanelViewState): boolean {
     const item = state.visibleItems[state.cursorIndex];
     if (!item) return false;
@@ -477,6 +504,7 @@ class McpPanel {
   private readonly view: McpPanelView;
   private authOnly: boolean;
   private keys: PanelKeys;
+  private readonly skillsOf: McpPanelOptions["skills"];
 
   static readonly MAX_VISIBLE = 12;
   private static readonly INACTIVITY_MS = 60_000;
@@ -488,9 +516,10 @@ class McpPanel {
     private callbacks: McpPanelCallbacks,
     tui: { requestRender(): void },
     private done: (result: McpPanelResult) => void,
-    options: { noticeLines?: string[]; disabledSaveNote?: string; authOnly?: boolean; keybindings?: PanelKeybindings; theme?: Theme } = {},
+    options: McpPanelOptions = {},
   ) {
     this.tui = tui;
+    this.skillsOf = options.skills;
     this.noticeLines = options.noticeLines ?? [];
     this.disabledSaveNote = options.disabledSaveNote;
     this.authOnly = options.authOnly === true;
@@ -559,6 +588,7 @@ class McpPanel {
       this.servers.push({
         name: serverName,
         summary: serverDescription(definition, serverCache),
+        skills: this.authOnly || serverDisabled ? undefined : this.skillsOf?.(serverName),
         expanded: false,
         source: prov?.kind ?? "user",
         ...(prov?.importKind !== undefined ? { importKind: prov.importKind } : {}),
@@ -925,6 +955,7 @@ class McpPanel {
       server.connectionStatus = this.callbacks.getConnectionStatus(server.name);
       server.failureMessage = this.callbacks.getFailureMessage?.(server.name) ?? null;
       if (server.connectionStatus === "connected") {
+        server.skills = this.skillsOf?.(server.name);
         const entry = this.callbacks.refreshCacheAfterReconnect(server.name);
         if (entry) {
           this.cache ??= { version: 1, servers: {} };
@@ -1154,7 +1185,7 @@ export function createMcpPanel(
   callbacks: McpPanelCallbacks,
   tui: { requestRender(): void },
   done: (result: McpPanelResult) => void,
-  options?: { noticeLines?: string[]; disabledSaveNote?: string; authOnly?: boolean; keybindings?: PanelKeybindings; theme?: Theme },
+  options?: McpPanelOptions,
 ): McpPanel & { dispose(): void } {
   return new McpPanel(config, cache, provenance, callbacks, tui, done, options ?? {});
 }
