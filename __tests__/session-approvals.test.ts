@@ -14,6 +14,9 @@ import {
   makeToolApprovalKey,
   rememberToolApproval,
   restoreSessionApprovalState,
+  rememberSkillRead,
+  rememberSkillServer,
+  skillServersAskingToRead,
   type SessionApprovalEntry,
 } from "../session-approvals.ts";
 
@@ -230,6 +233,28 @@ describe("session approval persistence", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("restores loaded skills' servers and allowed reads only from exact records, bound to both servers' config", () => {
+    const records: SessionApprovalEntry[] = [];
+    const withConfig = () => Object.assign(createState(), { config: { mcpServers: { demo: { command: "demo" }, notes: { command: "notes" } } } });
+    const state = Object.assign(withConfig(), { persistSessionApproval: (record: SessionApprovalEntry) => records.push(record) });
+    rememberSkillServer(state, "demo");
+    rememberSkillRead(state, "demo", "notes");
+    const [skill, read] = records;
+    expect(skill).toEqual({ version: 1, kind: "skill_loaded", serverName: "demo" });
+    expect(read).toEqual({ version: 1, kind: "skill_read", skillServerName: "demo", serverName: "notes", configHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+
+    const restored = withConfig();
+    const asking = (entries: unknown[], server = "notes") => (restoreSessionApprovalState(restored, entries.map(custom)), skillServersAskingToRead(restored, server));
+    expect(asking([skill, read])).toEqual([]);
+    expect(asking([skill, read], "other")).toEqual(["demo"]);
+    expect(asking([{ ...skill, extra: true }, read])).toEqual([]);
+    expect(asking([skill, { ...read, extra: true }])).toEqual(["demo"]);
+    expect(asking([skill, { ...read, configHash: "short" }])).toEqual(["demo"]);
+    asking([skill, read]);
+    restored.config.mcpServers.notes = { command: "replaced" };
+    expect(skillServersAskingToRead(restored, "notes")).toEqual(["demo"]);
   });
 
   it("preserves always and never consent mode semantics after restore", () => {

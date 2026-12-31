@@ -10,8 +10,9 @@ import readline from "node:readline";
 // "list-error" and "list-hang" serve a tool and fail or never answer skills/list; "late" marks the listing valid for a minute
 // and adds a tool half a second after it; "private" and "ttl" mark the listing
 // private or valid for 1 ms; "by-dir" adds a skill named after the server's directory; "grow" adds one on every listing;
-// "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve.
 // "edit" lists one more file in code-review, under another spelling of its URI, while a file named SKILLS_LOG plus ".v2" exists.
+// "many" adds a thousand; "list-down" fails skills/list once a file named SKILLS_LOG plus ".down" exists. SKILLS_TOOL names a tool to serve,
+// and SKILLS_RESOURCE a resource at note://<name>.
 const mode = process.env.SKILLS_MODE ?? "";
 const digest = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const files = new Map();
@@ -61,6 +62,8 @@ if (mode === "hostile") {
 }
 if (mode === "by-dir") addSkill(basename(process.cwd()), { name: basename(process.cwd()), description: "This directory's skill" }, "Here.\n");
 if (mode === "many") for (let index = 0; index < 1000; index++) addSkill(`many-${index}`, { name: `many-${index}`, description: "Many" }, "Many.\n");
+const resource = process.env.SKILLS_RESOURCE;
+if (resource) files.set(`note://${resource}`, `Notes of ${resource}.`);
 let listings = 0;
 const entryOf = ({ entry }) => mode === "edit" && entry.uri === "skill://code-review/SKILL.md" && existsSync(`${process.env.SKILLS_LOG}.v2`)
   ? { ...entry, uri: "Skill://code-review/SKILL.md", resources: [...entry.resources, { uri: "skill://code-review/added.md", digest: digest("added"), size: 5 }] }
@@ -86,7 +89,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       return send({ id, result: { tools: mode.startsWith("list-") || lateTool ? [{ name: lateTool ? "added" : "echo", inputSchema: { type: "object" } }]
         : process.env.SKILLS_TOOL ? [{ name: process.env.SKILLS_TOOL, description: "Notes on a review", inputSchema: { type: "object" } }] : [] } });
     case "resources/list":
-      return send({ id, result: { resources: [] } });
+      return send({ id, result: { resources: resource ? [{ uri: `note://${resource}`, name: resource }] : [] } });
     case "skills/list":
       if (mode === "list-error" || (mode === "list-down" && existsSync(`${process.env.SKILLS_LOG}.down`))) return send({ id, error: { code: -32603, message: "skills are down" } });
       if (mode === "list-hang") return;

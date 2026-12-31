@@ -3,7 +3,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { abortable } from "./abort.ts";
 import { combineAbortSignals } from "./runtime-owner.ts";
 import type { McpExtensionState } from "./state.ts";
-import { getServerApprovalIdentity, getToolApprovalIdentity, rememberToolApproval } from "./session-approvals.ts";
+import {
+  getServerApprovalIdentity,
+  getToolApprovalIdentity,
+  rememberSkillRead,
+  rememberToolApproval,
+  skillServersAskingToRead,
+} from "./session-approvals.ts";
 import {
   getToolNameCandidates,
   matchesToolPattern,
@@ -206,6 +212,69 @@ export async function ensureToolCallApproved(
   signal?: AbortSignal,
   origin: McpToolApprovalOrigin = toolMeta.resourceUri ? "resource" : "proxy",
   approvalMetadata?: ReadonlyMap<string, readonly ToolMetadata[]>,
+): Promise<ToolCallApprovalResult> {
+  const approval = await approveToolCall(state, serverName, toolMeta, args, signal, origin, approvalMetadata);
+  if (!approval.ok || toolMeta.resourceUri === undefined) return approval;
+  return ensureSkillReadAllowed(state, serverName, toolMeta.resourceUri, signal);
+}
+
+// The open dialog for each server read, per set of grants, so parallel reads share one answer and a branch change drops it.
+const openSkillReadDialogs = new WeakMap<Set<string>, Map<string, Promise<boolean>>>();
+
+/**
+ * A loaded skill's text can lead the model to pull another server's data into the conversation, so the first read
+ * of a resource of another server asks the user, once per pair of servers and session.
+ */
+async function ensureSkillReadAllowed(state: McpExtensionState, serverName: string, uri: string, callSignal: AbortSignal | undefined): Promise<ToolCallApprovalResult> {
+  for (;;) {
+    const skillServers = skillServersAskingToRead(state, serverName);
+    if (skillServers.length === 0) return { ok: true };
+    if (!state.ui) return { ok: false, reason: "approval_required_headless" };
+    const grants = state.approvedSkillReads ??= new Set();
+    const signal = combineAbortSignals(state.owner?.signal, callSignal);
+    const refused: ToolCallApprovalResult = { ok: false, reason: "denied",
+      denyReason: `The user did not allow reading resources of MCP server "${serverName}" while a skill from ${serverList(skillServers)} is loaded.` };
+    const dialogs = openSkillReadDialogs.get(grants) ?? new Map<string, Promise<boolean>>();
+    openSkillReadDialogs.set(grants, dialogs);
+    const open = dialogs.get(serverName);
+    if (open) {
+      // An aborted dialog answers nothing, so this read then asks for itself.
+      if (!await abortable(open.catch(() => true), signal)) return refused;
+      continue;
+    }
+    const reader = `"${sanitizeTerminalText(serverName)}"`;
+    const shown = serverList(skillServers.map(sanitizeTerminalText));
+    const text = [
+      `Allow reading resources of MCP server ${reader} while a skill from ${shown} is loaded?`,
+      "",
+      `The model wants to read ${sanitizeTerminalText(uri)} from ${reader}. The skill's instructions come from ${shown} and could lead the model to bring data from ${reader} into this conversation.`,
+      "",
+      `If you allow it, the model can read any resource of ${reader} while a skill from ${shown} is loaded, without asking again in this session.`,
+    ].join("\n");
+    const dialog = abortable(state.ui.select(text, ["Deny", "Allow for this session"], signal ? { signal } : {}), signal).then((choice) => {
+      signal?.throwIfAborted();
+      // A dialog opened on another branch or before a session switch grants nothing.
+      if (choice !== "Allow for this session" || state.approvedSkillReads !== grants) return false;
+      for (const skillServer of skillServers) rememberSkillRead(state, skillServer, serverName);
+      return true;
+    }).finally(() => dialogs.delete(serverName));
+    dialogs.set(serverName, dialog);
+    return await dialog ? { ok: true } : refused;
+  }
+}
+
+function serverList(names: string[]): string {
+  return `${names.length === 1 ? "MCP server" : "MCP servers"} ${names.map(name => `"${name}"`).join(", ")}`;
+}
+
+async function approveToolCall(
+  state: McpExtensionState,
+  serverName: string,
+  toolMeta: ToolMetadata,
+  args: Record<string, unknown> | undefined,
+  signal: AbortSignal | undefined,
+  origin: McpToolApprovalOrigin,
+  approvalMetadata: ReadonlyMap<string, readonly ToolMetadata[]> | undefined,
 ): Promise<ToolCallApprovalResult> {
   const ownedSignal = combineAbortSignals(state.owner?.signal, signal);
   const approvedServers = state.approvedServers ??= new Map();

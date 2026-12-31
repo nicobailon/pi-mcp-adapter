@@ -14,6 +14,8 @@ const TOOL_APPROVAL_KEYS = [
 ];
 const IFRAME_APPROVAL_KEYS = ["version", "kind", "decision", "serverName"];
 const SKILL_APPROVAL_KEYS = ["version", "kind", "decision", "serverName", "configHash", "skillUri", "manifestHash"];
+const SKILL_LOADED_KEYS = ["version", "kind", "serverName"];
+const SKILL_READ_KEYS = ["version", "kind", "skillServerName", "serverName", "configHash"];
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 export function computeToolArgumentsHash(args) {
     return createHash("sha256").update(stableStringify(args ?? {})).digest("hex");
@@ -72,6 +74,11 @@ function isSessionApprovalEntry(value) {
             && isNonEmptyString(value.skillUri)
             && isSha256(value.manifestHash);
     }
+    if (value.kind === "skill_loaded")
+        return hasExactKeys(value, SKILL_LOADED_KEYS);
+    if (value.kind === "skill_read") {
+        return hasExactKeys(value, SKILL_READ_KEYS) && isNonEmptyString(value.skillServerName) && isSha256(value.configHash);
+    }
     return false;
 }
 function isApprovalCustomEntry(entry) {
@@ -107,6 +114,9 @@ export function rememberToolApproval(state, serverName, toolMeta, args) {
         definitionHash,
         argsHash,
     };
+    persist(state, record);
+}
+function persist(state, record) {
     try {
         state.persistSessionApproval?.(record);
     }
@@ -114,6 +124,33 @@ export function rememberToolApproval(state, serverName, toolMeta, args) {
         const detail = error instanceof Error ? error.message : String(error);
         logger.debug(`MCP: session approval persistence callback failed: ${detail}`);
     }
+}
+export function rememberSkillServer(state, serverName) {
+    const servers = state.skillServers ??= new Set();
+    if (servers.has(serverName))
+        return;
+    servers.add(serverName);
+    persist(state, { version: 1, kind: "skill_loaded", serverName });
+}
+function skillReadConfigHash(state, skillServerName, serverName) {
+    const hashOf = (name) => {
+        const definition = Object.hasOwn(state.config.mcpServers, name) ? state.config.mcpServers[name] : undefined;
+        return definition ? computeServerHash(definition) : null;
+    };
+    return createHash("sha256").update(stableStringify([hashOf(skillServerName), hashOf(serverName)])).digest("hex");
+}
+function skillReadKey(skillServerName, serverName, configHash) {
+    return `${skillServerName}\u0000${serverName}\u0000${configHash}`;
+}
+/** The servers whose loaded skills the user has not yet allowed to lead to reads of serverName's resources. */
+export function skillServersAskingToRead(state, serverName) {
+    return [...state.skillServers ?? []].filter(skillServerName => skillServerName !== serverName
+        && !state.approvedSkillReads?.has(skillReadKey(skillServerName, serverName, skillReadConfigHash(state, skillServerName, serverName))));
+}
+export function rememberSkillRead(state, skillServerName, serverName) {
+    const configHash = skillReadConfigHash(state, skillServerName, serverName);
+    (state.approvedSkillReads ??= new Set()).add(skillReadKey(skillServerName, serverName, configHash));
+    persist(state, { version: 1, kind: "skill_read", skillServerName, serverName, configHash });
 }
 /** Bind broad consent to this configured server, not a replacement with the same name. */
 export function getServerApprovalIdentity(state, serverName) {
@@ -135,11 +172,21 @@ export function restoreSessionApprovalState(state, branchEntries) {
     state.approvedServers = new Map();
     state.consentManager.clear();
     state.approvedSkills = new Map();
+    state.skillServers = new Set();
+    state.approvedSkillReads = new Set();
     for (const entry of branchEntries) {
         if (!isApprovalCustomEntry(entry))
             continue;
         if (!isSessionApprovalEntry(entry.data))
             continue;
+        if (entry.data.kind === "skill_loaded") {
+            state.skillServers.add(entry.data.serverName);
+            continue;
+        }
+        if (entry.data.kind === "skill_read") {
+            state.approvedSkillReads.add(skillReadKey(entry.data.skillServerName, entry.data.serverName, entry.data.configHash));
+            continue;
+        }
         if (entry.data.kind === "tool") {
             approvedToolCalls.set(makeToolApprovalKey(entry.data.serverName, entry.data.originalToolName, entry.data.definitionHash, entry.data.argsHash), true);
             continue;
@@ -181,7 +228,7 @@ export function rememberSkillApproval(state, serverName, entry) {
     const manifestHash = skillManifestHash(entry);
     const skillUri = skillUriOf(entry);
     (state.approvedSkills ??= new Map()).set(`${serverName}\0${skillUri}`, { configHash, manifestHash });
-    persistSkillRecord(state, { version: 1, kind: "skill", decision: "allow_for_session", serverName, configHash, skillUri, manifestHash });
+    persist(state, { version: 1, kind: "skill", decision: "allow_for_session", serverName, configHash, skillUri, manifestHash });
 }
 /** A fresh entry, from a listing or a get, that lists other files than the allowed version revokes it for good. */
 export function revokeChangedSkillApprovals(state, serverName, entries) {
@@ -191,15 +238,7 @@ export function revokeChangedSkillApprovals(state, serverName, entries) {
         if (!record || record.revoked || record.manifestHash === skillManifestHash(entry))
             continue;
         state.approvedSkills.set(`${serverName}\0${skillUri}`, { ...record, revoked: true });
-        persistSkillRecord(state, { version: 1, kind: "skill", decision: "revoke", serverName, configHash: record.configHash, skillUri, manifestHash: record.manifestHash });
-    }
-}
-function persistSkillRecord(state, record) {
-    try {
-        state.persistSessionApproval?.(record);
-    }
-    catch (error) {
-        logger.debug(`MCP: session approval persistence callback failed: ${error instanceof Error ? error.message : String(error)}`);
+        persist(state, { version: 1, kind: "skill", decision: "revoke", serverName, configHash: record.configHash, skillUri, manifestHash: record.manifestHash });
     }
 }
 //# sourceMappingURL=session-approvals.js.map
