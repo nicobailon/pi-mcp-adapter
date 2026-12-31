@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A server entry can set `toolArguments` to send the same argument values on every call of its tools, such as an account or site ID that every tool of a server requires. The model no longer sees those arguments in the tool's schema, so it can't leave them out or guess them, and each tool takes up less of its context. A value can use `${VAR}`; when the variable isn't set, the call is refused with an error that names it instead of sending an empty value. Approval prompts show the values that are sent. Thanks to [@Ssdmoa](https://github.com/Ssdmoa) for [#988](https://github.com/nicobailon/pi-mcp-adapter/issues/988).
+- A server entry can set `toolArguments` to send the same argument values on every call of the tools that take them, such as an account or site ID that every tool of a server requires. The model no longer sees those arguments in the tool's schema, so it can't leave them out or guess them, and each tool takes up less of its context. A value can use `${VAR}`; when the variable isn't set, the call is refused with an error that names it instead of sending an empty value. Approval prompts show the values that are sent. Thanks to [@Ssdmoa](https://github.com/Ssdmoa) for [#988](https://github.com/nicobailon/pi-mcp-adapter/issues/988).
 
 ### Changed
 

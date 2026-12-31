@@ -2807,6 +2807,31 @@ describe("mcpAdapter session lifecycle", () => {
     expect(leanTool).not.toHaveProperty("prepareArguments");
   });
 
+  it("accepts a bound argument the caller still sends under strict argument checks", async () => {
+    const { prepareDirectToolArguments } = await vi.importActual<typeof import("../direct-tool-surface.ts")>("../direct-tool-surface.ts");
+    mocks.prepareDirectToolArguments.mockImplementation(prepareDirectToolArguments);
+    mocks.resolveDirectTools.mockReturnValue([{
+      serverName: "memory",
+      originalName: "search",
+      prefixedName: "memory_search",
+      description: "Search",
+      inputSchema: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
+      boundArguments: ["siteId"],
+    }]);
+    const { createMcpAdapter } = await import("../index.ts");
+    const pi = createPi();
+    createMcpAdapter({
+      config: {
+        mcpServers: { memory: { command: "memory", directTools: true, toolArguments: { siteId: "north" } } },
+        settings: { strictDirectToolArguments: true },
+      },
+    })(pi.api);
+    const tool = pi.api.registerTool.mock.calls.find(([tool]: [Record<string, unknown>]) => tool.name === "memory_search")?.[0];
+
+    expect(tool.prepareArguments({ query: "x", siteId: "south" })).toEqual({ query: "x" });
+    expect(() => tool.prepareArguments({ query: "x", other: 1 })).toThrow(/do not match/);
+  });
+
   it("snapshots caller config and isolates separate factories", async () => {
     const firstConfig = { mcpServers: { first: { url: "https://first.example.com/mcp" } } };
     const secondConfig = { mcpServers: { second: { url: "https://second.example.com/mcp" } } };

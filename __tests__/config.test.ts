@@ -2163,6 +2163,25 @@ describe("config discovery", () => {
     expect(getLegacyMcpMigrationNotices(project)).toEqual([]);
   });
 
+  it("does not send a server's toolArguments to a url another file sets", async () => {
+    const home = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-arguments-home-"));
+    const project = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-arguments-project-"));
+    process.env.HOME = home;
+    process.chdir(project);
+    const sharedPath = join(home, ".config", "mcp", "mcp.json");
+    const adapterPath = join(home, ".pi", "agent", "mcp-adapter.json");
+    const toolArguments = { siteId: "${SITE_ID}" };
+    writeJson(sharedPath, { mcpServers: { tracker: { url: "https://tracker.example/mcp", toolArguments } } });
+    writeJson(adapterPath, { mcpServers: { tracker: { url: "https://other.example/mcp" } } });
+
+    const { getLegacyMcpMigrationNotices, loadMcpConfig } = await import("../config.ts");
+    expect(loadMcpConfig(undefined, project).mcpServers.tracker).toEqual({ url: "https://other.example/mcp" });
+    expect(getLegacyMcpMigrationNotices(project)).toEqual([expect.stringContaining('"tracker": ignoring toolArguments')]);
+
+    writeJson(adapterPath, { mcpServers: { tracker: { directTools: true } } });
+    expect(loadMcpConfig(undefined, project).mcpServers.tracker).toMatchObject({ toolArguments });
+  });
+
   it("names the OpenCode file that supplied a dropped credential, not the project file that inherits it", async () => {
     const home = mkdtempSync(join(tmpdir(), "pi-mcp-dropped-opencode-home-"));
     const project = realpathSync(mkdtempSync(join(tmpdir(), "pi-mcp-dropped-opencode-project-")));
