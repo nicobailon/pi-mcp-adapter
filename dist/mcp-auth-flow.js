@@ -8,7 +8,7 @@ import { getOAuthCallbackPort, McpOAuthProvider, } from "./mcp-oauth-provider.js
 import { ensureCallbackServer, waitForCallback, cancelPendingCallback, stopCallbackServer, stopCallbackServerIfIdle, releaseCallbackServer, } from "./mcp-callback-server.js";
 import { getAuthForUrl, getAuthEntry, clearAllCredentials, clearClientInfo, clearCodeVerifier, getOAuthState, clearOAuthState, getAuthBaseDir, beginOAuthRevocation, captureOAuthAuthority, OAuthCredentialStoreError, } from "./mcp-auth.js";
 import { isServerDisabled } from "./types.js";
-import { formatTerminalError, interpolateEnvVars } from "./utils.js";
+import { formatTerminalError, interpolateEnvVars, truncateAtWord } from "./utils.js";
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.js";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
 import { abortable, throwIfAborted } from "./abort.js";
@@ -110,12 +110,11 @@ export function extractOAuthConfig(definition) {
         config.clientId = interpolateEnvVars(definition.oauth.clientId);
     }
     if (definition.oauth?.clientSecret !== undefined) {
-        if (typeof definition.oauth.clientSecret !== "string")
+        const secret = definition.oauth.clientSecret;
+        if (typeof secret !== "string")
             throw new Error("OAuth clientSecret must be a string");
-        // Preserve command expressions for the provider; interpolation remains eager for ordinary values.
-        config.clientSecret = definition.oauth.clientSecret.startsWith("!")
-            ? definition.oauth.clientSecret
-            : interpolateEnvVars(definition.oauth.clientSecret);
+        // Only bangs in the original config are syntax. Interpolated strings are always literal.
+        config.clientSecret = secret.startsWith("!") ? { expression: secret } : interpolateEnvVars(secret);
     }
     if (definition.oauth?.clientMetadataUrl !== undefined) {
         if (typeof definition.oauth.clientMetadataUrl !== "string") {
@@ -269,6 +268,18 @@ async function probeAuthDiscovery(serverUrl, definition, signal) {
     }
     finally {
         clearTimeout(timer);
+    }
+}
+/** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
+export function usesManualRedirect(definition) {
+    try {
+        // Same expansion as sign-in, so "${VAR}" is checked as the URI it resolves to.
+        const { redirectUri } = extractOAuthConfig(definition);
+        return redirectUri !== undefined && parseOAuthRedirectUri(redirectUri).mode === "manual";
+    }
+    catch {
+        // An invalid OAuth config fails sign-in too, so callers keep the actionable error.
+        return true;
     }
 }
 function parseOAuthRedirectUri(redirectUri) {
@@ -800,7 +811,10 @@ export async function completeAuth(serverName, authorizationCode, options = {}) 
                 "Paste the full redirect URL from the browser address bar (not just the authorization code).");
         }
         if (expectedIssuer !== undefined && iss !== undefined && iss !== expectedIssuer) {
-            throw new Error(`The OAuth authorization response issuer does not match the discovered issuer for ${serverName}.`);
+            // Both values come from the authorization server, so they are quoted and bounded.
+            const quote = (value) => JSON.stringify(truncateAtWord(value, 200));
+            throw new Error(`The OAuth authorization response issuer ${quote(iss)} does not match the discovered issuer ${quote(expectedIssuer)} for ${serverName}. ` +
+                "The authorization server must return the issuer from its metadata exactly (RFC 9207).");
         }
         const result = await abortable(runSdkAuth(pendingAuth.authProvider, {
             serverUrl: pendingAuth.serverUrl,

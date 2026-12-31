@@ -29,6 +29,8 @@ export declare function hasPendingAuth(serverName: string, options?: AuthStorage
  * Extract OAuth configuration from a ServerEntry.
  */
 export declare function extractOAuthConfig(definition: ServerEntry): McpOAuthConfig;
+/** True when the redirect URI needs the user to paste the callback, which automatic sign-in cannot do. */
+export declare function usesManualRedirect(definition: ServerEntry): boolean;
 export declare function explainRegistrationRejection(error: RegistrationRejectedError, serverUrl: string): Error;
 /** The explained form of NO_REGISTRATION_ENDPOINT, so connect errors keep it instead of probing the endpoint. */
 export declare class MissingRegistrationEndpointError extends Error {
