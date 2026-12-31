@@ -1057,7 +1057,9 @@ function planServerMetadata(entry: ServerCacheEntry | undefined, definition: Ser
 /** The cache marker that makes later sessions skip discovering a config that failed it. */
 function failedDiscoveryEntry(definition: ServerEntry): ServerCacheEntry | undefined {
   const configHash = tryComputeServerHash(definition);
-  return configHash ? { configHash, tools: [], resources: [], discoveryFailed: true, cachedAt: Date.now() } : undefined;
+  if (!configHash) return undefined;
+  const listedIn = listingDirectory(definition);
+  return { configHash, tools: [], resources: [], discoveryFailed: true, cachedAt: Date.now(), ...(listedIn !== undefined ? { listedIn } : {}) };
 }
 
 /**

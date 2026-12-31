@@ -22,8 +22,9 @@ describe("metadata cache across session directories", () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "pi-mcp-cache-directories-"));
     process.env.PI_CODING_AGENT_DIR = join(root, "agent");
-    for (const name of ["unindexed", "indexed", "other"]) mkdirSync(join(root, name));
+    for (const name of ["unindexed", "indexed", "other", "broken"]) mkdirSync(join(root, name));
     writeFileSync(join(root, "indexed", ".index"), "");
+    writeFileSync(join(root, "broken", ".broken"), "");
     connected = [];
     const connect = McpServerManager.prototype.connect;
     vi.spyOn(McpServerManager.prototype, "connect").mockImplementation(function (this: McpServerManager, name, ...rest) {
@@ -64,5 +65,11 @@ describe("metadata cache across session directories", () => {
     expect(await session("indexed")).toEqual({ required: ["query"], startupConnects: [] });
     // A new directory lists only the server whose listing depends on it.
     expect(await session("other")).toEqual({ required: ["query", "projectPath"], startupConnects: ["index"] });
+
+    // A failed discovery in one directory is remembered there and leaves the other directories' listings.
+    expect(await session("broken")).toEqual({ required: undefined, startupConnects: ["index"] });
+    expect(await session("broken")).toEqual({ required: undefined, startupConnects: [] });
+    expect(await session("indexed")).toEqual({ required: ["query"], startupConnects: [] });
+    expect(await session("unindexed")).toEqual({ required: ["query", "projectPath"], startupConnects: [] });
   }, 30_000);
 });

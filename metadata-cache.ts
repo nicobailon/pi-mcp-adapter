@@ -98,13 +98,15 @@ function listingKey(entry: ServerCacheEntry): string {
 /**
  * Places a new listing over the entry on disk. A server keeps one shared entry until a listing made in one
  * directory differs from the one made in another under the same config; from then on it keeps a listing per directory.
+ * A failed discovery joins a server's per-directory listings as that directory's own, so the others survive it.
  */
 function placeListing(disk: ServerCacheEntry | undefined, entry: ServerCacheEntry): ServerCacheEntry {
   const { byDirectory: _listings, ...listing } = entry;
   const directory = listing.listedIn;
-  if (!directory || !disk || disk.configHash !== listing.configHash || listing.discoveryFailed) return listing;
+  if (!directory || !disk || disk.configHash !== listing.configHash) return listing;
   const known = disk.byDirectory
-    ?? (disk.listedIn && disk.listedIn !== directory && !disk.discoveryFailed && listingKey(disk) !== listingKey(listing)
+    ?? (disk.listedIn && disk.listedIn !== directory && !disk.discoveryFailed && !listing.discoveryFailed
+      && listingKey(disk) !== listingKey(listing)
       ? { [disk.listedIn]: withoutDirectory(disk) }
       : undefined);
   if (!known) return listing;
