@@ -43,7 +43,7 @@ import {
   type StoredTokens,
 } from "./mcp-auth.ts"
 import { isServerDisabled, type ServerEntry } from "./types.ts"
-import { formatTerminalError, interpolateEnvVars } from "./utils.ts"
+import { formatTerminalError, interpolateEnvVars, truncateAtWord } from "./utils.ts"
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.ts"
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.ts"
 import { abortable, throwIfAborted } from "./abort.ts"
@@ -951,7 +951,12 @@ export async function completeAuth(
       )
     }
     if (expectedIssuer !== undefined && iss !== undefined && iss !== expectedIssuer) {
-      throw new Error(`The OAuth authorization response issuer does not match the discovered issuer for ${serverName}.`)
+      // Both values come from the authorization server, so they are quoted and bounded.
+      const quote = (value: string) => JSON.stringify(truncateAtWord(value, 200))
+      throw new Error(
+        `The OAuth authorization response issuer ${quote(iss)} does not match the discovered issuer ${quote(expectedIssuer)} for ${serverName}. ` +
+        "The authorization server must return the issuer from its metadata exactly (RFC 9207).",
+      )
     }
 
     const result = await abortable(runSdkAuth(pendingAuth.authProvider, {

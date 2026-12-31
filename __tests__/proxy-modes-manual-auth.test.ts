@@ -201,6 +201,31 @@ describe("manual OAuth proxy actions", () => {
     expect(mocks.clearFailure).not.toHaveBeenCalled();
   });
 
+  it("names the cause of a failed background sign-in, sanitized and bounded", async () => {
+    mocks.authenticate
+      .mockRejectedValueOnce(new AggregateError([
+        new Error("issuer \"https://as.example/\" \u001b[31mdoes not match\u001b[0m"),
+        new Error("credential store busy."),
+      ], "OAuth cancellation cleanup failed"))
+      .mockRejectedValueOnce(new Error("word ".repeat(1000)));
+    const { executeAuthStart } = await import("../proxy-modes.ts");
+    const first = createState();
+    const second = createState();
+
+    await executeAuthStart(first, "demo");
+    await executeAuthStart(second, "demo");
+
+    const failureText = (state: any) => vi.waitFor(() => {
+      const message = state.sendMessage.mock.calls[0]?.[0];
+      expect(message?.details).toEqual({ server: "demo", status: "failed" });
+      return message.content[0].text as string;
+    });
+    expect(await failureText(first)).toContain(
+      'OAuth authentication failed for "demo": issuer "https://as.example/" does not match; credential store busy. Run mcp(',
+    );
+    expect((await failureText(second)).length).toBeLessThan(900);
+  });
+
   it("does not publish failure when the owner stops during the credential recheck", async () => {
     const controller = new AbortController();
     mocks.authenticate.mockRejectedValueOnce(new Error("authentication failed"));

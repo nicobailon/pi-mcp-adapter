@@ -8,7 +8,7 @@ import { getOAuthCallbackPort, McpOAuthProvider, } from "./mcp-oauth-provider.js
 import { ensureCallbackServer, waitForCallback, cancelPendingCallback, stopCallbackServer, stopCallbackServerIfIdle, releaseCallbackServer, } from "./mcp-callback-server.js";
 import { getAuthForUrl, getAuthEntry, clearAllCredentials, clearClientInfo, clearCodeVerifier, getOAuthState, clearOAuthState, getAuthBaseDir, beginOAuthRevocation, captureOAuthAuthority, OAuthCredentialStoreError, } from "./mcp-auth.js";
 import { isServerDisabled } from "./types.js";
-import { formatTerminalError, interpolateEnvVars } from "./utils.js";
+import { formatTerminalError, interpolateEnvVars, truncateAtWord } from "./utils.js";
 import { createOAuthFetch, oauthHeaderResolver, resolveOAuthHeaders } from "./mcp-auth-fetch.js";
 import { isBuiltInAgentPlugin } from "./agent-plugin-provenance.js";
 import { abortable, throwIfAborted } from "./abort.js";
@@ -772,7 +772,10 @@ export async function completeAuth(serverName, authorizationCode, options = {}) 
                 "Paste the full redirect URL from the browser address bar (not just the authorization code).");
         }
         if (expectedIssuer !== undefined && iss !== undefined && iss !== expectedIssuer) {
-            throw new Error(`The OAuth authorization response issuer does not match the discovered issuer for ${serverName}.`);
+            // Both values come from the authorization server, so they are quoted and bounded.
+            const quote = (value) => JSON.stringify(truncateAtWord(value, 200));
+            throw new Error(`The OAuth authorization response issuer ${quote(iss)} does not match the discovered issuer ${quote(expectedIssuer)} for ${serverName}. ` +
+                "The authorization server must return the issuer from its metadata exactly (RFC 9207).");
         }
         const result = await abortable(runSdkAuth(pendingAuth.authProvider, {
             serverUrl: pendingAuth.serverUrl,
