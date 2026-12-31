@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- With `approveTools` set to a list, `mcp` searches, `describe`, and calls are faster for tools the list doesn't name. The adapter used to rebuild the names of every tool on every server to check each result for approval; it now does that only when a selector matches one of the tool's older names. A search over 1,000 tools across 20 servers went from about 150 ms to 6 ms, with the same output.
+- With `approveTools` set to a list, `mcp` searches, `describe`, and calls are faster for tools the list doesn't name. The adapter used to rebuild the names of every tool on every server to check each result for approval; it now does that only when a selector matches one of the tool's older names. A search over 1,000 tools across 20 servers went from about 150 ms to 6 ms, with the same output. Thanks to [@DuanZGit](https://github.com/DuanZGit) for [#999](https://github.com/nicobailon/pi-mcp-adapter/pull/999).
 
 ## [7.0.1] - 2026-11-03
 
