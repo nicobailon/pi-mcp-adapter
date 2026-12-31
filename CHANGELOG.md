@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, an MCP server can no longer run commands on your machine through a sign-in or browser link it sends. Before, the adapter opened those links through `cmd.exe` or PowerShell, which ran parts of a link such as `&notepad` or `$(notepad)` as commands. Links now go to Windows' default URL handler, or to the browser in your `BROWSER` variable, and only `http` and `https` links open. Thanks to [@0xmagic0](https://github.com/0xmagic0) for [#960](https://github.com/nicobailon/pi-mcp-adapter/issues/960) and [#961](https://github.com/nicobailon/pi-mcp-adapter/issues/961).
 - The browser page that hosts MCP Apps no longer ships an old copy of the MCP SDK 1.25.2 that `npm audit` couldn't see. That copy fell in the range of [GHSA-345p-7cg4-v4c7](https://github.com/advisories/GHSA-345p-7cg4-v4c7) and [GHSA-22jm-h49p-29qw](https://github.com/advisories/GHSA-22jm-h49p-29qw), though the adapter never reached the affected code paths. The page now runs on the current MCP Apps bridge and the same MCP SDK 2 packages the adapter already uses, and MCP Apps built with either the old or the new MCP Apps SDK work as before. Thanks to [@taxor03](https://github.com/taxor03) for [#936](https://github.com/nicobailon/pi-mcp-adapter/issues/936).
 
+### Added
+
+- `mcp({ action: "auth-start" })` now marks the result when you have to paste the callback URL yourself: `details.handoff` is `"manual"` when the server's sign-in returns to a web address instead of your machine, so the adapter can't catch the callback. Apps built on Pi can show a paste box from that field instead of reading the instructions. Thanks to [@cast-vytautas](https://github.com/cast-vytautas) for [#971](https://github.com/nicobailon/pi-mcp-adapter/issues/971) and [@Shallow-dusty](https://github.com/Shallow-dusty) for [#979](https://github.com/nicobailon/pi-mcp-adapter/pull/979).
+
 ### Fixed
 
 - When your `BROWSER` variable names a browser that isn't running yet, signing in to a server or opening an MCP App no longer waits until you quit that browser, and switching or reloading the Pi session no longer closes it.
