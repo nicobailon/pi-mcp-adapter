@@ -245,3 +245,33 @@ it("explains a rejected client registration during connect", async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it("names the ways to connect when the auth server has no registration endpoint", async () => {
+  let origin = "";
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", origin).pathname;
+    const json = (body: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (path.startsWith("/.well-known/oauth-protected-resource")) return json({ resource: `${origin}/mcp`, authorization_servers: [origin] });
+    if (path === "/.well-known/oauth-authorization-server") return json({
+      issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
+      client_id_metadata_document_supported: true, token_endpoint_auth_methods_supported: ["none"],
+      response_types_supported: ["code"], code_challenge_methods_supported: ["S256"],
+    });
+    response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` }).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
+  const definition = { url: `${origin}/mcp`, auth: "oauth" as const };
+  const explained = /does not support dynamic client registration: .*set oauth\.clientMetadataUrl.*oauth\.clientId.*headers, or set auth to "bearer" with bearerToken or bearerTokenEnv\.$/;
+  const manager = new McpServerManager();
+  managers.push(manager);
+  const runtime = createOAuthRuntime();
+  try {
+    await expect(manager.connect("no-dcr", definition)).rejects.toThrow(explained);
+    await expect(startAuth("no-dcr", definition.url, definition, { runtime })).rejects.toThrow(explained);
+  } finally {
+    await shutdownOAuth(runtime);
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

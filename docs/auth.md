@@ -373,6 +373,8 @@ The SDK automatically discovers OAuth endpoints from the MCP server. If discover
 
 Some servers only accept pre-registered clients. Obtain a client ID from your OAuth provider and set `oauth.clientId` (and `oauth.clientSecret` if the provider issued one).
 
+When the server's authorization server has no registration endpoint at all, the error says `does not support dynamic client registration` and lists what works for that server: `oauth.clientId` from the provider, `oauth.clientMetadataUrl` pointing at a [Client ID Metadata Document](#client-id-metadata-documents-and-dynamic-registration) you host when the server supports those, or the server's API key, either in `headers` or with `"auth": "bearer"` and `bearerToken` or `bearerTokenEnv`.
+
 Figma's remote server (`https://mcp.figma.com/mcp`) only accepts clients Figma has approved, and Pi isn't one yet. Use the Figma desktop app's local server instead: run `/mcp-adapter setup` and add Figma (desktop).
 
 ### Callback server already in use
