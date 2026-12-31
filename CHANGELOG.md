@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, an MCP server can no longer run commands on your machine through a sign-in or browser link it sends. Before, the adapter opened those links through `cmd.exe` or PowerShell, which ran parts of a link such as `&notepad` or `$(notepad)` as commands. Links now go to Windows' default URL handler, or to the browser in your `BROWSER` variable, and only `http` and `https` links open. Thanks to [@0xmagic0](https://github.com/0xmagic0) for [#960](https://github.com/nicobailon/pi-mcp-adapter/issues/960) and [#961](https://github.com/nicobailon/pi-mcp-adapter/issues/961).
 - The browser page that hosts MCP Apps no longer ships an old copy of the MCP SDK 1.25.2 that `npm audit` couldn't see. That copy fell in the range of [GHSA-345p-7cg4-v4c7](https://github.com/advisories/GHSA-345p-7cg4-v4c7) and [GHSA-22jm-h49p-29qw](https://github.com/advisories/GHSA-22jm-h49p-29qw), though the adapter never reached the affected code paths. The page now runs on the current MCP Apps bridge and the same MCP SDK 2 packages the adapter already uses, and MCP Apps built with either the old or the new MCP Apps SDK work as before. Thanks to [@taxor03](https://github.com/taxor03) for [#936](https://github.com/nicobailon/pi-mcp-adapter/issues/936).
 
+### Changed
+
+- The npm package is about half the size: it no longer ships the README's 1.1 MB banner image, which the README still loads from GitHub. Thanks to [@JaviCKP](https://github.com/JaviCKP) for [#1007](https://github.com/nicobailon/pi-mcp-adapter/pull/1007).
+
 ### Fixed
 
 - The package now typechecks against Pi TUI 1.6 and later, whose render functions return read-only lines. Before, the MCP panels and tool result rendering failed with TS4104. Thanks to [@Pythonpa](https://github.com/Pythonpa) for [#967](https://github.com/nicobailon/pi-mcp-adapter/issues/967) and [@Yang-on-main](https://github.com/Yang-on-main) for [#973](https://github.com/nicobailon/pi-mcp-adapter/pull/973).
