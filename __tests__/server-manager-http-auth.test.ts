@@ -96,6 +96,11 @@ vi.mock("../npx-resolver.ts", () => ({
   resolveNpxBinary: vi.fn(async () => null),
 }));
 
+// A failed connection's diagnostic probe would reach the real network and add SDK clients and transports.
+vi.mock("../mcp-probe.ts", () => ({
+  probeMcpEndpoint: vi.fn(async () => { throw new Error("probe disabled in this test"); }),
+}));
+
 describe("McpServerManager HTTP bearer auth", () => {
   const originalEnv = {
     MCP_TEST_BEARER_TOKEN: process.env.MCP_TEST_BEARER_TOKEN,
