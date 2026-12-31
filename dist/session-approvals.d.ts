@@ -62,6 +62,8 @@ export declare function getServerApprovalIdentity(state: McpExtensionState, serv
     hash: string;
 } | undefined;
 export declare function restoreSessionApprovalState(state: McpExtensionState, branchEntries: readonly unknown[]): void;
+/** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
+export declare function skillUriOf(entry: Pick<Skill, "uri">): string;
 /**
  * "allowed" when the user allowed this version of the skill, from this server config, for the session; "changed" when they
  * allowed another version or the allowance was revoked since.

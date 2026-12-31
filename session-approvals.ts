@@ -286,7 +286,7 @@ export function restoreSessionApprovalState(
 }
 
 /** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
-function skillUriOf(entry: Pick<Skill, "uri">): string {
+export function skillUriOf(entry: Pick<Skill, "uri">): string {
   return new URL(entry.uri).href;
 }
 

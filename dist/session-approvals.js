@@ -201,7 +201,7 @@ export function restoreSessionApprovalState(state, branchEntries) {
     }
 }
 /** The server may spell one URI in several ways, and the SDK accepts each, so approvals go by the normalized one. */
-function skillUriOf(entry) {
+export function skillUriOf(entry) {
     return new URL(entry.uri).href;
 }
 /** Binds an approval to the skill's SKILL.md URI and every file's URI and digest. A "dynamic" skill has no such set. */

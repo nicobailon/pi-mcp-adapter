@@ -430,8 +430,20 @@ describe("the model loads a skill", () => {
 
     writeFileSync(flag, "");
     await load(other, "edited");
+    const reread = await mcp(other, { action: "skill", server: "edited", args: { skill: "code-review", file: "references/checklist.md" } });
     rmSync(flag);
     expect(select.mock.calls[2]![0]).toContain("\nThis skill changed since you allowed it earlier in this session.\n");
+    // The changed listing spells the URI's scheme differently; it is still one loaded skill.
+    expect(reread.details.error).not.toBe("ambiguous_skill");
+  }, 20_000);
+
+  it("names the server of a skill already loaded when the model asks for another server's", async () => {
+    const other = await startSession(adapter, true);
+    await load(other);
+    await load(other, "edited");
+    await run(other, "edited code-review");
+    const line = 'A skill from MCP server "demo" is loaded in this session, and its instructions may have led the model to ask.';
+    expect(select.mock.calls.map(([text]) => String(text).includes(line))).toEqual([false, true, false]);
   }, 20_000);
 
   it("keeps a yes on the branch that has it, and a yes given before a branch change loads and remembers nothing", async () => {
