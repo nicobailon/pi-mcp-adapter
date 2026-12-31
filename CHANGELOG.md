@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With `autoAuth` on, an OAuth server you haven't signed in to yet no longer shows `Failed to connect … Run /mcp-auth` when Pi starts. It now says the server signs in on first use. The error stays when Pi can't sign in by itself: with no UI for a browser sign-in, or with a remote redirect URI whose callback you paste in `/mcp-auth`. Thanks to [@augustoavci](https://github.com/augustoavci) for [#978](https://github.com/nicobailon/pi-mcp-adapter/pull/978).
 - When your `BROWSER` variable names a browser that isn't running yet, signing in to a server or opening an MCP App no longer waits until you quit that browser, and switching or reloading the Pi session no longer closes it.
 - When a server changes a prompt's arguments, the next time you run that prompt as a slash command it uses the new arguments. Before, that run could put your values under the old argument names, or let you leave out a newly required argument without an error. Thanks to [@feiiiiii5](https://github.com/feiiiiii5) for [#938](https://github.com/nicobailon/pi-mcp-adapter/pull/938).
 - If you quit Pi just as a slow MCP job finishes, its result is no longer lost. Before, a result that was still being prepared or waiting to be sent to the session was dropped. Now it arrives when you reopen that session, as long as the server still has the job. Thanks to [@feiiiiii5](https://github.com/feiiiiii5) for [#939](https://github.com/nicobailon/pi-mcp-adapter/pull/939).
