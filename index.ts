@@ -24,7 +24,7 @@ import { isServerCacheValid, loadMetadataCache, parseDirectToolSelectors, withSe
 import { isExecutorCatalogEntry } from "./executor-catalog.ts";
 import { createPromptCommand, resolveCachedPrompts } from "./prompts.ts";
 import { logger } from "./logger.ts";
-import { formatMcpFooterStatus, formatTerminalError, getConfigPathFromArgv, normalizeDirectToolInputSchema, truncateAtWord } from "./utils.ts";
+import { formatMcpFooterStatus, formatTerminalError, getConfigPathFromArgv, normalizeDirectToolInputSchema, sanitizeTerminalText, truncateAtWord } from "./utils.ts";
 import { createMcpDirectToolCallRenderer, createMcpProxyToolCallRenderer, createMcpToolResultRenderer, resolveMcpToolRenderOptions } from "./tool-result-renderer.ts";
 import { toolErrorOverride } from "./error-signal.ts";
 import { createMcpRuntimeOwner, createOwnedUi, isAbortError, type McpRuntimeOwner } from "./runtime-owner.ts";
@@ -2400,18 +2400,19 @@ function installMcpAdapter(pi: ExtensionAPI, options: McpAdapterOptions) {
 
   pi.registerCommand("mcp-skill", {
     description: "Load a skill from an MCP server: /mcp-skill <server> <skill> [request]",
-    // Completes servers, then the skills this session loaded from that server.
+    // Completes servers, then the skills this session loaded from that server. Those are filled in by URI: a name
+    // finds only one listed skill, and a loaded one may be unlisted or share its name.
     getArgumentCompletions: (prefix: string) => {
       const [serverPrefix = "", skillPrefix, ...rest] = prefix.trimStart().split(/\s+/);
       if (rest.length > 0) return null;
-      const values = skillPrefix === undefined
+      const items = skillPrefix === undefined
         ? Object.entries((state?.config ?? earlyConfig).mcpServers)
           .filter(([name, definition]) => name.startsWith(serverPrefix) && !isServerDisabled(definition))
-          .map(([name]) => `${name} `)
-        : [...new Set([...(state?.activeSkills?.values() ?? [])]
-          .filter(kept => kept.serverName === serverPrefix && kept.entry.frontmatter.name.startsWith(skillPrefix))
-          .map(kept => `${serverPrefix} ${kept.entry.frontmatter.name} `))];
-      return values.length > 0 ? values.map(value => ({ value, label: value.trim() })) : null;
+          .map(([name]) => ({ value: `${name} `, label: name }))
+        : [...(state?.activeSkills?.values() ?? [])]
+          .filter(({ serverName, entry }) => serverName === serverPrefix && (entry.frontmatter.name.startsWith(skillPrefix) || entry.uri.startsWith(skillPrefix)))
+          .map(({ entry }) => ({ value: `${serverPrefix} ${entry.uri} `, label: entry.frontmatter.name, description: sanitizeTerminalText(entry.uri) }));
+      return items.length > 0 ? items : null;
     },
     handler: async (args, ctx) => {
       const report = (message: string, level: "info" | "error") => {

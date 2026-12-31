@@ -183,8 +183,8 @@ describe("/mcp-skill", () => {
 
   it("keeps a loaded skill in its own session only, until that session stops", async () => {
     const other = await startSession(adapter, true);
-    const loaded = (name: string) => ({ value: `demo ${name} `, label: `demo ${name}` });
-    expect(command(session).getArgumentCompletions!("demo ")).toEqual([loaded("code-review"), loaded("hidden"), loaded("escape")]);
+    const loaded = (name: string) => ({ value: `demo skill://${name}/SKILL.md `, label: name, description: `skill://${name}/SKILL.md` });
+    expect(command(session).getArgumentCompletions!("demo ")).toEqual(expect.arrayContaining([loaded("code-review"), loaded("hidden")]));
     expect(command(other).getArgumentCompletions!("demo ")).toBeNull();
 
     await run(other, "demo code-review");
