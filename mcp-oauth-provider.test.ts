@@ -635,14 +635,17 @@ describe("McpOAuthProvider", () => {
       assert.strictEqual((await staleProvider.tokens())?.access_token, "replacement-token")
     })
 
-    // The harness runs with the credential cache off, so these tests turn it
-    // back on: a second process replacing the stored pair is invisible to a
-    // process that already cached the old entry.
-    function authEntryAccount(): string {
+    // The test setup turns the credential cache off. The two tests below turn
+    // it on, because the bug needs it: this process keeps using the token it
+    // read first, even after another process saves a newer token. Writing
+    // through setTestAuthSecretStoreEntry changes what the shared store
+    // holds without changing what this process has cached.
+    function storeKeyForServer(): string {
+      // The store keeps one entry per server, named by a hash of its name.
       return `sha256-${createHash("sha256").update(serverName, "utf8").digest("hex")}`
     }
 
-    function replacementEntryPayload(): string {
+    function savedTokenEntry(): string {
       return JSON.stringify({
         tokens: {
           accessToken: "replacement-token",
@@ -653,7 +656,7 @@ describe("McpOAuthProvider", () => {
       })
     }
 
-    async function withAuthCacheEnabled(run: () => Promise<void>): Promise<void> {
+    async function withCacheOn(run: () => Promise<void>): Promise<void> {
       const previous = process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
       delete process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
       try {
@@ -664,8 +667,8 @@ describe("McpOAuthProvider", () => {
       }
     }
 
-    it("should adopt a replacement token when the cached token has expired", async () => {
-      await withAuthCacheEnabled(async () => {
+    it("should return the new saved token when the cached token has expired", async () => {
+      await withCacheOn(async () => {
         const provider = createProvider()
         await provider.saveTokens({
           access_token: "expired-token",
@@ -675,24 +678,26 @@ describe("McpOAuthProvider", () => {
         })
         assert.strictEqual((await provider.tokens())?.access_token, "expired-token")
 
-        // Another process refreshed first and saved its pair to the shared
-        // store; this process still caches the expired pair.
-        setTestAuthSecretStoreEntry(authEntryAccount(), replacementEntryPayload())
+        // Another Pi process refreshed first and saved its token. This
+        // process still has the expired token in its cache.
+        setTestAuthSecretStoreEntry(storeKeyForServer(), savedTokenEntry())
 
-        const adopted = await provider.tokens()
-        assert.strictEqual(adopted?.access_token, "replacement-token")
-        assert.strictEqual(adopted?.refresh_token, "replacement-refresh")
+        const returned = await provider.tokens()
+        assert.strictEqual(returned?.access_token, "replacement-token")
+        assert.strictEqual(returned?.refresh_token, "replacement-refresh")
       })
     })
 
-    it("should adopt a token saved by another process after caching its absence", async () => {
-      await withAuthCacheEnabled(async () => {
-        removeTestAuthSecretStoreEntry(authEntryAccount())
+    it("should return a token saved later when no token was cached at first", async () => {
+      await withCacheOn(async () => {
+        // No token is saved yet, and reading caches that fact.
+        removeTestAuthSecretStoreEntry(storeKeyForServer())
         resetAuthEntryCache()
         const provider = createProvider()
         assert.strictEqual(await provider.tokens(), undefined)
 
-        setTestAuthSecretStoreEntry(authEntryAccount(), replacementEntryPayload())
+        // Another Pi process signs in now and saves its token.
+        setTestAuthSecretStoreEntry(storeKeyForServer(), savedTokenEntry())
 
         assert.strictEqual((await provider.tokens())?.access_token, "replacement-token")
       })
