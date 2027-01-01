@@ -468,8 +468,16 @@ export class McpOAuthProvider {
             invalidateAuthEntryCache(this.serverName);
         }
         // Use getAuthForUrl to validate tokens are for the current server URL.
-        const entry = await getAuthForUrl(this.serverName, this.serverUrl, this.storageOptions);
+        let entry = await getAuthForUrl(this.serverName, this.serverUrl, this.storageOptions);
         this.throwIfInactive();
+        // Another process may have replaced the saved pair after this process cached an
+        // expired one (or its absence). Re-read the store once, so the SDK does not refresh
+        // with a refresh token that was already replaced. A still-valid token skips the read.
+        if (!entry?.tokens || (entry.tokens.expiresAt !== undefined && entry.tokens.expiresAt <= Date.now() / 1000)) {
+            invalidateAuthEntryCache(this.serverName);
+            entry = await getAuthForUrl(this.serverName, this.serverUrl, this.storageOptions);
+            this.throwIfInactive();
+        }
         if (!entry?.tokens || entry.tokens.accessToken === this.invalidatedAccessToken)
             return undefined;
         this.invalidatedAccessToken = undefined;

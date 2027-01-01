@@ -7,7 +7,7 @@ import assert from "node:assert"
 import { existsSync, rmSync, mkdirSync, mkdtempSync, writeFileSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
-import { randomBytes } from "crypto"
+import { createHash, randomBytes } from "crypto"
 
 // Set up isolated temp directory for tests
 const TEST_DIR = join(tmpdir(), `mcp-oauth-test-${randomBytes(4).toString('hex')}`)
@@ -21,7 +21,7 @@ import {
   setOAuthCallbackPort,
   type McpOAuthConfig,
 } from "./mcp-oauth-provider.ts"
-import { getAuthForUrl, saveAuthEntry } from "./mcp-auth.ts"
+import { getAuthForUrl, removeTestAuthSecretStoreEntry, resetAuthEntryCache, saveAuthEntry, setTestAuthSecretStoreEntry } from "./mcp-auth.ts"
 import { auth as runSdkAuth, UnauthorizedError, type FetchLike } from "@modelcontextprotocol/client"
 import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/client"
 
@@ -633,6 +633,69 @@ describe("McpOAuthProvider", () => {
       await staleProvider.invalidateCredentials("tokens")
 
       assert.strictEqual((await staleProvider.tokens())?.access_token, "replacement-token")
+    })
+
+    // The harness runs with the credential cache off, so these tests turn it
+    // back on: a second process replacing the stored pair is invisible to a
+    // process that already cached the old entry.
+    function authEntryAccount(): string {
+      return `sha256-${createHash("sha256").update(serverName, "utf8").digest("hex")}`
+    }
+
+    function replacementEntryPayload(): string {
+      return JSON.stringify({
+        tokens: {
+          accessToken: "replacement-token",
+          refreshToken: "replacement-refresh",
+          expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        },
+        serverUrl,
+      })
+    }
+
+    async function withAuthCacheEnabled(run: () => Promise<void>): Promise<void> {
+      const previous = process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+      delete process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+      try {
+        await run()
+      } finally {
+        if (previous === undefined) delete process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+        else process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE = previous
+      }
+    }
+
+    it("should adopt a replacement token when the cached token has expired", async () => {
+      await withAuthCacheEnabled(async () => {
+        const provider = createProvider()
+        await provider.saveTokens({
+          access_token: "expired-token",
+          refresh_token: "already-replaced-refresh",
+          token_type: "Bearer",
+          expires_in: -60,
+        })
+        assert.strictEqual((await provider.tokens())?.access_token, "expired-token")
+
+        // Another process refreshed first and saved its pair to the shared
+        // store; this process still caches the expired pair.
+        setTestAuthSecretStoreEntry(authEntryAccount(), replacementEntryPayload())
+
+        const adopted = await provider.tokens()
+        assert.strictEqual(adopted?.access_token, "replacement-token")
+        assert.strictEqual(adopted?.refresh_token, "replacement-refresh")
+      })
+    })
+
+    it("should adopt a token saved by another process after caching its absence", async () => {
+      await withAuthCacheEnabled(async () => {
+        removeTestAuthSecretStoreEntry(authEntryAccount())
+        resetAuthEntryCache()
+        const provider = createProvider()
+        assert.strictEqual(await provider.tokens(), undefined)
+
+        setTestAuthSecretStoreEntry(authEntryAccount(), replacementEntryPayload())
+
+        assert.strictEqual((await provider.tokens())?.access_token, "replacement-token")
+      })
     })
 
     it("should not invalidate a token saved after the failing token was observed", async () => {
