@@ -7,7 +7,7 @@ import assert from "node:assert"
 import { existsSync, rmSync, mkdirSync, mkdtempSync, writeFileSync } from "fs"
 import { join } from "path"
 import { tmpdir } from "os"
-import { randomBytes } from "crypto"
+import { createHash, randomBytes } from "crypto"
 
 // Set up isolated temp directory for tests
 const TEST_DIR = join(tmpdir(), `mcp-oauth-test-${randomBytes(4).toString('hex')}`)
@@ -21,7 +21,7 @@ import {
   setOAuthCallbackPort,
   type McpOAuthConfig,
 } from "./mcp-oauth-provider.ts"
-import { getAuthForUrl, saveAuthEntry } from "./mcp-auth.ts"
+import { getAuthForUrl, removeTestAuthSecretStoreEntry, resetAuthEntryCache, saveAuthEntry, setTestAuthSecretStoreEntry } from "./mcp-auth.ts"
 import { auth as runSdkAuth, UnauthorizedError, type FetchLike } from "@modelcontextprotocol/client"
 import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/client"
 
@@ -633,6 +633,74 @@ describe("McpOAuthProvider", () => {
       await staleProvider.invalidateCredentials("tokens")
 
       assert.strictEqual((await staleProvider.tokens())?.access_token, "replacement-token")
+    })
+
+    // The test setup turns the credential cache off. The two tests below turn
+    // it on, because the bug needs it: this process keeps using the token it
+    // read first, even after another process saves a newer token. Writing
+    // through setTestAuthSecretStoreEntry changes what the shared store
+    // holds without changing what this process has cached.
+    function storeKeyForServer(): string {
+      // The store keeps one entry per server, named by a hash of its name.
+      return `sha256-${createHash("sha256").update(serverName, "utf8").digest("hex")}`
+    }
+
+    function savedTokenEntry(): string {
+      return JSON.stringify({
+        tokens: {
+          accessToken: "replacement-token",
+          refreshToken: "replacement-refresh",
+          expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        },
+        serverUrl,
+      })
+    }
+
+    async function withCacheOn(run: () => Promise<void>): Promise<void> {
+      const previous = process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+      delete process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+      try {
+        await run()
+      } finally {
+        if (previous === undefined) delete process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE
+        else process.env.PI_MCP_ADAPTER_DISABLE_AUTH_CACHE = previous
+      }
+    }
+
+    it("should return the new saved token when the cached token has expired", async () => {
+      await withCacheOn(async () => {
+        const provider = createProvider()
+        await provider.saveTokens({
+          access_token: "expired-token",
+          refresh_token: "already-replaced-refresh",
+          token_type: "Bearer",
+          expires_in: -60,
+        })
+        assert.strictEqual((await provider.tokens())?.access_token, "expired-token")
+
+        // Another Pi process refreshed first and saved its token. This
+        // process still has the expired token in its cache.
+        setTestAuthSecretStoreEntry(storeKeyForServer(), savedTokenEntry())
+
+        const returned = await provider.tokens()
+        assert.strictEqual(returned?.access_token, "replacement-token")
+        assert.strictEqual(returned?.refresh_token, "replacement-refresh")
+      })
+    })
+
+    it("should return a token saved later when no token was cached at first", async () => {
+      await withCacheOn(async () => {
+        // No token is saved yet, and reading caches that fact.
+        removeTestAuthSecretStoreEntry(storeKeyForServer())
+        resetAuthEntryCache()
+        const provider = createProvider()
+        assert.strictEqual(await provider.tokens(), undefined)
+
+        // Another Pi process signs in now and saves its token.
+        setTestAuthSecretStoreEntry(storeKeyForServer(), savedTokenEntry())
+
+        assert.strictEqual((await provider.tokens())?.access_token, "replacement-token")
+      })
     })
 
     it("should not invalidate a token saved after the failing token was observed", async () => {
